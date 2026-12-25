@@ -92,7 +92,7 @@ export function groupPiece(items: Loose[], r: number): Piece {
 }
 
 /** The four sideways neighbours of a cell. */
-const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+export const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
 const key = (x: number, y: number, z: number) => x + SIZE * (z + SIZE * y);
 const inside = (x: number, y: number, z: number) =>
@@ -239,4 +239,11 @@ export class World {
     }
     return new Set([...this.bricks.keys()].filter((id) => !seen.has(id)));
   }
+}
+
+/** The order for a build movie. What stood there first (the starter town) is ready from the first frame. */
+export function splitFilm(bricks: Brick[]): { set: Brick[]; film: Brick[] } {
+  const all = [...bricks].sort((a, b) => a.id - b.id);
+  const first = all.findIndex((b) => !b.s);
+  return first <= 0 ? { set: [], film: all } : { set: all.slice(0, first), film: all.slice(first) };
 }

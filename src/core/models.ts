@@ -56,7 +56,7 @@ const boat: Row[] = [
   ['b24', 2, 0, 0, 0, C.tomato], ['b24', 2, 0, 2, 0, C.tomato],
   ['slope2', 6, 0, 0, 1, C.tomato], ['slope2', 6, 0, 2, 1, C.tomato],
   ['p22', 0, 2, 1, 0, C.brown], ['p44', 2, 2, 0, 0, C.brown],
-  ['round', 2, 3, 2, 0, C.brown], ['b13', 3, 3, 2, 0, C.white], ['b12', 0, 3, 2, 0, C.sky],
+  ['round', 2, 3, 2, 0, C.brown], ['b13', 3, 3, 2, 0, C.white], ['b12', 0, 3, 2, 0, C.sky], ['steer', 5, 3, 1, 0, C.sunflower],
   ['round', 2, 5, 2, 0, C.brown], ['b12', 3, 5, 2, 0, C.white], ['b11', 1, 5, 2, 0, C.sky],
   ['round', 2, 7, 2, 0, C.brown], ['b12', 3, 7, 2, 0, C.white],
   ['round', 2, 9, 2, 0, C.brown], ['b11', 3, 9, 2, 0, C.white],

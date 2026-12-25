@@ -146,6 +146,16 @@ button:disabled { color: #b5a9c9; pointer-events: none; }
 .fix { position: absolute; top: calc(146px + var(--t)); left: 50%; transform: translateX(-50%); background: #e2382f; color: #fff; box-shadow: 0 4px 0 #9c211a; font-size: 19px; }
 .fix:active { transform: translate(-50%, 3px); }
 
+/* Weather, movie and driving */
+.sky { position: absolute; z-index: 6; top: calc(68px + var(--t)); right: calc(10px + var(--r)); display: grid; grid-template-columns: repeat(3, 84px); gap: 10px; padding: 12px; border-radius: 22px; background: var(--paper); box-shadow: 0 5px 0 var(--edge); }
+.sky .tool { width: 84px; height: 74px; background: var(--soft); box-shadow: none; }
+.sky .tool svg { width: 34px; height: 34px; }
+.sky .tool[aria-pressed='true'] { background: var(--ink); }
+.filming > * { display: none; }
+.filming > .reel { position: absolute; left: 0; right: 0; bottom: calc(24px + var(--b)); display: flex; justify-content: center; flex-wrap: wrap; gap: 12px; pointer-events: none; }
+.reel button { pointer-events: auto; min-height: 62px; padding: 8px 24px; font-size: 21px; }
+.act.hop { background: var(--go); color: #fff; box-shadow: 0 5px 0 var(--go-low); }
+
 /* Messages */
 .bubble { position: fixed; z-index: 5; left: 50%; top: calc(74px + var(--t)); transform: translateX(-50%); display: flex; align-items: center; gap: 12px; width: max-content; max-width: min(440px, calc(100vw - 24px)); padding: 10px 18px 10px 12px; background: var(--ink); color: #fff; border-radius: 18px; font-size: 18px; animation: drop .35s cubic-bezier(.3, 1.4, .5, 1); }
 @keyframes drop { from { transform: translate(-50%, -40px); opacity: 0; } }
@@ -224,6 +234,10 @@ details p + p { margin-top: 10px; }
 
 /* Phones held upright */
 @media (max-width: 620px) {
+  .idea ~ .film { display: none; }
+  .acts { flex-wrap: wrap; justify-content: flex-end; width: 206px; gap: 12px; }
+  .acts.two { width: 100px; }
+
   .idea span, [data-mode='build'] .go span { display: none; }
   [data-mode='build'] .go { width: 62px; padding: 0; }
   .logo { margin-top: 48px; }

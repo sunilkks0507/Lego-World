@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { softBox } from './geometry';
 
-const N = 240;
+const N = 700;
 /** Confetti, dust and splashes, all made of tiny bricks. */
 export class Bits {
   mesh = new THREE.InstancedMesh(softBox(0.24, 0.16, 0.24, 0.03), new THREE.MeshBasicMaterial(), N);

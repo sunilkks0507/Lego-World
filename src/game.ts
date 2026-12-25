@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { World, type Hit } from './core/grid';
-import { loadSave, newWorld, pack, starsOf, unpack, writeSave, MAX_WORLDS, type SavedWorld, type ThemeId } from './core/store';
+import { loadSave, newWorld, pack, starsOf, unpack, writeSave, MAX_WORLDS, type SavedWorld, type ThemeId, type WeatherId } from './core/store';
 import { BrickView, COLOR3 } from './render/bricks';
 import { Bits } from './render/bits';
 import { Nub } from './render/nub';
@@ -12,6 +12,7 @@ import { Input } from './input';
 import { BuildMode } from './modes/build';
 import { CopyMode } from './modes/copy';
 import { GuideMode } from './modes/guide';
+import { Movie } from './modes/movie';
 import { PlayMode } from './modes/play';
 import { UI } from './ui';
 
@@ -24,6 +25,7 @@ const TIPS = {
   copy: ['Can you build this one? Tap the little model to see it bigger!', 'Can you build this one? Click the little model to see it bigger!'],
   guide: ['Tap the glowing spot to add the piece!', 'Click the glowing spot to add the piece!'],
   play: ['Find the golden gems! Use the stick to walk.', 'Find the golden gems! Walk with the arrow keys and jump with space.'],
+  drive: ['You can drive this! Tap Hop in.', 'You can drive this! Press E to hop in.'],
   fix: ['Oops! Tap the magnet to snap it all back.', 'Oops! Press the magnet to snap it all back.'],
 } as const;
 export type Tip = keyof typeof TIPS;
@@ -46,6 +48,7 @@ export class Game {
   guide: GuideMode;
   copy: CopyMode;
   play: PlayMode;
+  movie: Movie;
   ui: UI;
   touch = matchMedia('(pointer: coarse)').matches;
   /** Tests draw frames by hand. */
@@ -75,6 +78,7 @@ export class Game {
     this.guide = new GuideMode(this);
     this.copy = new CopyMode(this);
     this.play = new PlayMode(this);
+    this.movie = new Movie(this);
     this.ui = new UI(this);
     this.audio.sound = this.save.sound;
     this.audio.music = this.save.music;
@@ -97,12 +101,13 @@ export class Game {
 
   get current(): SavedWorld { return this.save.worlds.find((w) => w.id === this.save.current)!; }
   /** True when pieces can be placed freely. */
-  get building() { return this.mode === 'build' || (this.mode === 'copy' && !this.copy.looking); }
+  get building() { return !this.movie.on && (this.mode === 'build' || (this.mode === 'copy' && !this.copy.looking)); }
   /** Free builds have no goals, tips or stars. */
   get isFree() { return this.mode !== 'copy' && !!this.current.free; }
   get stars() { return starsOf(this.save); }
 
   go(mode: Mode, model?: string) {
+    this.movie.stop();
     if (this.mode === 'build') {
       this.build.exit();
       this.home = { yaw: this.rig.yaw, x: this.rig.target.x, z: this.rig.target.z, dist: this.rig.dist, pitch: this.rig.pitch };
@@ -112,7 +117,7 @@ export class Game {
       this.build.exit();
       this.saveNow();
       this.world = this.town;
-      this.stage.setTheme(this.current.theme, this.current.night);
+      this.sky();
       this.view.show(this.world.bricks.values());
     }
     if (this.mode === 'play') this.play.exit();
@@ -135,6 +140,7 @@ export class Game {
     if (mode === 'guide') this.guide.start(model!);
     if (mode === 'play') this.play.enter();
     this.ui.show(mode);
+    if (mode !== 'copy') this.sky();
     this.resize();
     if (mode === 'build' && !this.isFree) this.learn('start');
     if (mode === 'copy') this.learn('copy');
@@ -150,7 +156,7 @@ export class Game {
     for (const b of unpack(w.bricks)) if (this.world.fits(b)) this.world.add(b);
     this.loaded = id;
     if (!w.free) this.save.town = id;
-    this.stage.setTheme(w.theme, w.night);
+    this.sky();
     if (this.mode === 'build' || this.mode === 'home') this.build.enter();
     this.home = { yaw: 0.6, x: 24, z: 24, dist: 40, pitch: 0.62 };
     this.saveSoon();
@@ -194,16 +200,41 @@ export class Game {
   toggleNight() {
     const w = this.current;
     w.night = !w.night;
-    this.stage.setTheme(w.theme, w.night);
+    this.sky();
     this.audio.play('tap');
     this.saveSoon();
+  }
+  setWeather(id: WeatherId) {
+    this.current.weather = id;
+    this.audio.wake();
+    this.audio.play(id === 'rainbow' ? 'star' : 'tap');
+    this.sky();
+    this.saveSoon();
+  }
+  /** Show the open world's time of day and weather. */
+  sky() {
+    const w = this.current, weather = w.weather ?? 'clear';
+    this.stage.setTheme(w.theme, w.night, weather);
+    this.audio.rain(weather === 'rain' && (this.mode === 'build' || this.mode === 'play'));
+  }
+  /** A short show over whatever is being built or explored. */
+  fireworks() {
+    const calm = this.bits.still;
+    for (let i = 0; i < (calm ? 3 : 12); i++)
+      setTimeout(() => {
+        if (this.mode !== 'build' && this.mode !== 'play') return;
+        const a = this.rig.yaw + Math.PI + (Math.random() - 0.5) * 1.5, far = 5 + Math.random() * 8, t = this.rig.target;
+        const c = COLOR3[[0, 1, 2, 3, 6, 8, 9][i % 7]];
+        this.bits.burst(new THREE.Vector3(t.x + Math.sin(a) * far, t.y + 3 + Math.random() * 4, t.z + Math.cos(a) * far), [c, c, COLOR3[2], COLOR3[10]], 58, 9, 0.8);
+        this.audio.play('boom');
+      }, i * 520);
   }
 
   saveSoon() { clearTimeout(this.saving); this.saving = window.setTimeout(() => this.saveNow(), 600); }
   saveNow() {
     clearTimeout(this.saving);
     if (this.loaded !== this.save.current) return;
-    this.current.bricks = pack(this.town.bricks.values());
+    this.current.bricks = pack([...this.town.bricks.values()].sort((a, b) => a.id - b.id));
     if (this.mode === 'copy') this.copy.save();
     if (!writeSave(this.save)) this.ui.saveTrouble();
   }
@@ -245,6 +276,7 @@ export class Game {
     // Let Enter and Space press a focused button.
     if (el.tagName === 'BUTTON' && (e.key === 'Enter' || e.key === ' ') && el.matches(':focus-visible')) return;
     if (this.copy.looking && down && (e.key === 'Escape' || e.key === 'Enter')) { this.copy.back(); return; }
+    if (this.movie.on) { if (down && e.key === 'Escape') this.movie.stop(); return; }
     let used = false;
     if (this.mode === 'play') used = this.play.key(e, down);
     else if (down && this.building) used = this.build.key(e);
@@ -272,6 +304,9 @@ export class Game {
     if (this.building) this.build.update(this.time);
     if (this.mode === 'guide') this.guide.update(this.time, dt);
     if (this.mode === 'play') this.play.update(this.time, dt);
+    this.movie.update(dt);
+    // Rain and snow drift slowly for anyone who asked their device for less motion.
+    this.stage.weather.update(this.bits.still ? dt * 0.2 : dt, this.rig.target, this.rig.yaw);
     this.view.update(dt);
     this.bits.update(dt);
     this.rig.update(dt, this.mode === 'play' ? this.play.reach : undefined);

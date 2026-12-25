@@ -29,7 +29,7 @@ export class CopyMode {
   }
 
   save() {
-    if (this.world.bricks.size) this.g.save.copies[this.model.id] = pack(this.world.bricks.values());
+    if (this.world.bricks.size) this.g.save.copies[this.model.id] = pack([...this.world.bricks.values()].sort((a, b) => a.id - b.id));
     else delete this.g.save.copies[this.model.id];
   }
 
