@@ -1,0 +1,226 @@
+import { PART, type Part } from './parts';
+
+/** A placed piece. x/z are studs, y is half-bricks, r is quarter turns, c is a colour index. */
+export interface Brick {
+  id: number;
+  p: string;
+  x: number;
+  y: number;
+  z: number;
+  r: number;
+  c: number;
+  /** 1 when the piece came with a ready-made model, so it does not count towards ideas. */
+  s?: 1;
+}
+export type Loose = Omit<Brick, 'id'>;
+
+export const SIZE = 48;
+export const TOP = 64;
+export const MAX_BRICKS = 3000;
+
+export interface Hit {
+  x: number;
+  y: number;
+  z: number;
+  n: [number, number, number];
+  /** Exact point on the surface. */
+  px: number;
+  pz: number;
+  dist: number;
+}
+
+export const footprint = (part: Part, r: number): [number, number] => (r % 2 ? [part.d, part.w] : [part.w, part.d]);
+
+/** Turn a cell of an unrotated w × d box by r quarter turns. */
+export function turnCell(x: number, z: number, w: number, d: number, r: number): [number, number] {
+  switch (r & 3) {
+    case 1: return [z, w - 1 - x];
+    case 2: return [w - 1 - x, d - 1 - z];
+    case 3: return [d - 1 - z, x];
+    default: return [x, z];
+  }
+}
+
+export function eachCell(b: Loose, fn: (x: number, y: number, z: number) => boolean | void): boolean {
+  const part = PART[b.p];
+  for (let y = 0; y < part.h; y++)
+    for (let z = 0; z < part.d; z++)
+      for (let x = 0; x < part.w; x++) {
+        if (part.mask && !part.mask(x, y, z)) continue;
+        const [tx, tz] = turnCell(x, z, part.w, part.d, b.r);
+        if (fn(b.x + tx, b.y + y, b.z + tz) === false) return false;
+      }
+  return true;
+}
+
+/** A group of pieces that is placed as one: a single brick or a whole model. */
+export interface Piece {
+  items: Loose[];
+  w: number;
+  d: number;
+  h: number;
+}
+
+export function singlePiece(p: string, r: number, c: number): Piece {
+  const [w, d] = footprint(PART[p], r);
+  return { items: [{ p, x: 0, y: 0, z: 0, r, c }], w, d, h: PART[p].h };
+}
+
+/** Shift items so they start at 0,0 and turn them together by r quarter turns. */
+export function groupPiece(items: Loose[], r: number): Piece {
+  let out = items.map((b) => ({ ...b }));
+  const box = () => {
+    let x0 = Infinity, z0 = Infinity, y0 = Infinity, x1 = -Infinity, z1 = -Infinity, y1 = -Infinity;
+    for (const b of out) {
+      const [w, d] = footprint(PART[b.p], b.r);
+      x0 = Math.min(x0, b.x); z0 = Math.min(z0, b.z); y0 = Math.min(y0, b.y);
+      x1 = Math.max(x1, b.x + w); z1 = Math.max(z1, b.z + d); y1 = Math.max(y1, b.y + PART[b.p].h);
+    }
+    return { x0, z0, y0, w: x1 - x0, d: z1 - z0, h: y1 - y0 };
+  };
+  let bb = box();
+  for (const b of out) { b.x -= bb.x0; b.z -= bb.z0; b.y -= bb.y0; }
+  for (let i = 0; i < (r & 3); i++) {
+    const w = bb.w;
+    out = out.map((b) => {
+      const [bw] = footprint(PART[b.p], b.r);
+      return { ...b, x: b.z, z: w - b.x - bw, r: (b.r + 1) & 3 };
+    });
+    bb = box();
+  }
+  return { items: out, w: bb.w, d: bb.d, h: bb.h };
+}
+
+const key = (x: number, y: number, z: number) => x + SIZE * (z + SIZE * y);
+const inside = (x: number, y: number, z: number) =>
+  x >= 0 && z >= 0 && y >= 0 && x < SIZE && z < SIZE && y < TOP;
+
+export class World {
+  bricks = new Map<number, Brick>();
+  private occ = new Int32Array(SIZE * SIZE * TOP);
+  private next = 1;
+
+  at(x: number, y: number, z: number): number {
+    return inside(x, y, z) ? this.occ[key(x, y, z)] : 0;
+  }
+
+  brickAt(x: number, y: number, z: number): Brick | undefined {
+    return this.bricks.get(this.at(x, y, z));
+  }
+
+  fits(b: Loose): boolean {
+    return eachCell(b, (x, y, z) => inside(x, y, z) && !this.occ[key(x, y, z)]);
+  }
+
+  /** True if the piece would rest on the ground or touch another piece above or below. */
+  connected(b: Loose): boolean {
+    if (b.y === 0) return true;
+    return !eachCell(b, (x, y, z) => !(this.at(x, y - 1, z) || this.at(x, y + 1, z)));
+  }
+
+  add(b: Loose & { id?: number }): Brick {
+    const brick: Brick = { ...b, id: b.id ?? this.next };
+    this.next = Math.max(this.next, brick.id + 1);
+    this.bricks.set(brick.id, brick);
+    eachCell(brick, (x, y, z) => { this.occ[key(x, y, z)] = brick.id; });
+    return brick;
+  }
+
+  remove(id: number): Brick | undefined {
+    const b = this.bricks.get(id);
+    if (!b) return;
+    eachCell(b, (x, y, z) => { this.occ[key(x, y, z)] = 0; });
+    this.bricks.delete(id);
+    return b;
+  }
+
+  clear() {
+    this.bricks.clear();
+    this.occ.fill(0);
+  }
+
+  clone(): World {
+    const w = new World();
+    for (const b of this.bricks.values()) w.add(b);
+    return w;
+  }
+
+  /** Walk a ray through the grid. Directions and origins are in world units (1 stud, 1 brick high = 1). */
+  cast(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, maxDist = 400): Hit | null {
+    // Half-brick cells: double the vertical axis so every cell is a unit cube.
+    const o = [ox, oy * 2, oz];
+    const d = [dx, dy * 2, dz];
+    const hi = [SIZE, TOP, SIZE];
+    let t0 = 0, t1 = maxDist, axis = 1;
+    for (let i = 0; i < 3; i++) {
+      if (Math.abs(d[i]) < 1e-9) {
+        if (o[i] < 0 || o[i] > hi[i]) return null;
+        continue;
+      }
+      let a = (0 - o[i]) / d[i], b = (hi[i] - o[i]) / d[i];
+      if (a > b) [a, b] = [b, a];
+      if (a > t0) { t0 = a; axis = i; }
+      t1 = Math.min(t1, b);
+    }
+    if (t0 > t1) return null;
+    const cell = [0, 1, 2].map((i) => Math.min(hi[i] - 1, Math.max(0, Math.floor(o[i] + d[i] * (t0 + 1e-6)))));
+    const step = d.map((v) => (v > 0 ? 1 : -1));
+    const tMax = d.map((v, i) => (Math.abs(v) < 1e-9 ? Infinity : (cell[i] + (v > 0 ? 1 : 0) - o[i]) / v));
+    const tDelta = d.map((v) => (Math.abs(v) < 1e-9 ? Infinity : Math.abs(1 / v)));
+    let t = t0;
+    for (;;) {
+      const under = cell[1] < 0;
+      if (under || this.at(cell[0], cell[1], cell[2])) {
+        const n: [number, number, number] = [0, 0, 0];
+        n[axis] = -step[axis];
+        return { x: cell[0], y: cell[1], z: cell[2], n, px: ox + dx * t, pz: oz + dz * t, dist: t };
+      }
+      axis = tMax[0] < tMax[1] ? (tMax[0] < tMax[2] ? 0 : 2) : tMax[1] < tMax[2] ? 1 : 2;
+      t = tMax[axis];
+      if (t > maxDist) return null;
+      cell[axis] += step[axis];
+      tMax[axis] += tDelta[axis];
+      if (cell[axis] < 0 ? axis !== 1 : cell[axis] >= hi[axis]) return null;
+    }
+  }
+
+  /**
+   * Find where a piece should snap when a child points at a surface. It never says "no" just because
+   * something is in the way: it slides up until the piece fits, or drops down until it holds on.
+   */
+  settle(piece: Piece, hit: Hit): { x: number; y: number; z: number } | null {
+    const [nx, ny, nz] = hit.n;
+    const clamp = (v: number, size: number) => Math.min(SIZE - size, Math.max(0, v));
+    const x = clamp(nx > 0 ? hit.x + 1 : nx < 0 ? hit.x - piece.w : Math.round(hit.px - piece.w / 2), piece.w);
+    const z = clamp(nz > 0 ? hit.z + 1 : nz < 0 ? hit.z - piece.d : Math.round(hit.pz - piece.d / 2), piece.d);
+    let y = hit.y + 1;
+    if (ny < 0) y = hit.y - piece.h;
+    else if (ny === 0) y = this.brickAt(hit.x, hit.y, hit.z)?.y ?? hit.y;
+    y = Math.max(0, y);
+
+    const at = (yy: number) => piece.items.map((b) => ({ ...b, x: b.x + x, y: b.y + yy, z: b.z + z }));
+    const fits = (yy: number) => yy >= 0 && at(yy).every((b) => this.fits(b));
+    const holds = (yy: number) => at(yy).some((b) => this.connected(b));
+
+    while (!fits(y)) if (++y + piece.h > TOP) return null;
+    while (!holds(y) && fits(y - 1)) y--;
+    if (piece.items.length > 1) while (fits(y - 1)) y--;
+    return holds(y) ? { x, y, z } : null;
+  }
+
+  /** Pieces with no path of studs down to the ground. */
+  floating(): Set<number> {
+    const seen = new Set<number>();
+    const queue: Brick[] = [];
+    for (const b of this.bricks.values()) if (b.y === 0) { seen.add(b.id); queue.push(b); }
+    while (queue.length) {
+      eachCell(queue.pop()!, (x, y, z) => {
+        for (const yy of [y - 1, y + 1]) {
+          const id = this.at(x, yy, z);
+          if (id && !seen.has(id)) { seen.add(id); queue.push(this.bricks.get(id)!); }
+        }
+      });
+    }
+    return new Set([...this.bricks.keys()].filter((id) => !seen.has(id)));
+  }
+}

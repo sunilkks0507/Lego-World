@@ -1,0 +1,457 @@
+import { COLORS, PART, PARTS, type Group } from './core/parts';
+import { MAX_WORLDS, unpack, type ThemeId } from './core/store';
+import { IDEAS } from './core/ideas';
+import { MODEL, MODELS, type Model } from './core/models';
+import type { Loose } from './core/grid';
+import { HATS } from './render/nub';
+import { THEMES } from './render/stage';
+import { ICON } from './icons';
+import type { Tool } from './modes/build';
+import type { Game, Mode } from './game';
+
+type Tab = Group | 'mine';
+const TABS: { id: Tab; name: string; icon: string }[] = [
+  { id: 'bricks', name: 'Bricks', icon: 'b22' },
+  { id: 'plates', name: 'Plates', icon: 'p22' },
+  { id: 'roofs', name: 'Roofs', icon: 'slope2' },
+  { id: 'house', name: 'House', icon: 'door' },
+  { id: 'nature', name: 'Nature', icon: 'tree' },
+  { id: 'fun', name: 'Fun', icon: 'eye' },
+  { id: 'mine', name: 'My models', icon: 'm:duck' },
+];
+const TOOLS: { id: Tool; name: string; icon: string }[] = [
+  { id: 'build', name: 'Build', icon: ICON.brick },
+  { id: 'move', name: 'Move', icon: ICON.move },
+  { id: 'paint', name: 'Paint', icon: ICON.paint },
+  { id: 'erase', name: 'Remove', icon: ICON.erase },
+];
+/** Pictures of plants and lamps look best in their own colours. */
+const NATURAL: Record<string, number> = { tree: 4, pine: 5, bush: 3, flower: 9, rock: 11 };
+
+/** The preview build runs inside a frame where files cannot be downloaded. */
+const CAN_DOWNLOAD = import.meta.env.MODE !== 'single';
+
+function h(tag: string, attrs: Record<string, string | boolean | ((e: never) => void)> = {}, ...kids: (Node | string)[]): HTMLElement {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (typeof v === 'function') e.addEventListener(k, v as unknown as EventListener);
+    else if (k === 'html') e.innerHTML = v as string;
+    else if (v === true) e.setAttribute(k, '');
+    else if (v !== false) e.setAttribute(k, v);
+  }
+  e.append(...kids);
+  return e;
+}
+const button = (icon: string, label: string, click: () => void, cls = '', text = true) => {
+  const b = h('button', { type: 'button', class: cls, 'aria-label': label, title: label, click, html: icon });
+  if (text) b.append(h('span', {}, label));
+  return b as HTMLButtonElement;
+};
+
+export class UI {
+  private root = document.querySelector<HTMLElement>('#ui')!;
+  private tab: Tab = 'bricks';
+  private el: Record<string, HTMLElement> = {};
+  private bubbleTimer = 0;
+  private warned = false;
+
+  constructor(private g: Game) {
+    // After a tap, let go of the button, so Enter and Space go back to the game.
+    this.root.addEventListener('click', (e) => { if (e.detail) (document.activeElement as HTMLElement | null)?.blur(); });
+  }
+
+  /** Draw a small picture of pieces, sharp on high-density screens. */
+  private pic(items: Loose[], size = 64, turn = 0.6): HTMLCanvasElement {
+    const c = document.createElement('canvas');
+    c.width = c.height = Math.round(size * Math.min(2, devicePixelRatio || 1));
+    c.style.width = c.style.height = `${size}px`;
+    this.g.stage.picture(c, items, turn);
+    return c;
+  }
+  private picOf(id: string, color: number, size = 60): HTMLCanvasElement {
+    if (id.startsWith('m:')) return this.pic(MODEL[id.slice(2)].bricks, size);
+    return this.pic([{ p: id, x: 0, y: 0, z: 0, r: 0, c: color }], size);
+  }
+
+  trayHeight(): number {
+    return this.el.tray?.isConnected ? this.el.tray.offsetHeight : 0;
+  }
+
+  show(mode: Mode) {
+    this.root.replaceChildren();
+    document.querySelector('.bubble')?.remove();
+    this.root.dataset.mode = mode;
+    this.el = {};
+    if (mode === 'home') this.home();
+    if (mode === 'build') this.buildScreen();
+    if (mode === 'guide') this.guideScreen();
+    if (mode === 'play') this.playScreen();
+  }
+
+  private starChip(): HTMLElement {
+    const n = this.g.stars;
+    return h('div', { class: 'stars', role: 'img', 'aria-label': `${n} stars`, html: `${ICON.star}<b>${n}</b>` });
+  }
+  private back(): HTMLElement { return button(ICON.home, 'Home', () => { this.g.audio.play('tap'); this.g.go('home'); }, 'sq', false); }
+
+  // ---------- Home ----------
+  private home() {
+    const { g } = this;
+    const logo = h('h1', { class: 'logo', 'aria-label': 'Snapton' });
+    'SNAPTON'.split('').forEach((c, i) => {
+      const t = h('span', { 'aria-hidden': 'true', style: `--c:${COLORS[[8, 6, 4, 2, 1, 9, 5][i]].hex};--i:${i}` }, c);
+      logo.append(t);
+    });
+    const tap = (fn: () => void) => () => { g.audio.wake(); g.audio.play('tap'); fn(); };
+    this.root.append(
+      h('div', { class: 'home' },
+        logo,
+        h('div', { class: 'doors' },
+          button(ICON.brick, 'Build', tap(() => g.go('build')), 'big b1'),
+          button(ICON.book, 'Guided builds', tap(() => this.modelsDialog()), 'big b2'),
+          button(ICON.play, 'Explore', tap(() => g.go('play')), 'big b3'),
+        ),
+        h('div', { class: 'row' },
+          button(ICON.globe, 'My worlds', tap(() => this.worldsDialog()), 'mid'),
+          this.nubButton(),
+          button(ICON.gear, 'Settings', tap(() => this.settingsDialog()), 'mid'),
+        ),
+      ),
+      h('div', { class: 'corner' }, this.starChip()),
+    );
+  }
+  private nubButton(): HTMLElement {
+    return button(`<i class="face" style="--c:${COLORS[this.g.save.nub.color].hex}"></i>`, 'My Nub', () => { this.g.audio.play('tap'); this.nubDialog(); }, 'mid');
+  }
+
+  // ---------- Build ----------
+  private buildScreen() {
+    const { g } = this, b = g.build;
+    this.el.idea = h('button', { type: 'button', class: 'idea', click: () => { g.audio.play('tap'); this.ideasDialog(); } });
+    this.el.night = button(ICON.moon, 'Night', () => { g.toggleNight(); this.buildState(); }, 'sq', false);
+    const top = h('header', { class: 'top' },
+      this.back(), this.el.idea, h('i', { class: 'gap' }),
+      this.el.night,
+      button(ICON.camera, 'Take a picture', () => this.photo(), 'sq', false),
+      button(ICON.play, 'Explore', () => { g.audio.play('tap'); g.go('play'); }, 'go'),
+    );
+    this.el.tools = h('div', { class: 'side left', role: 'group', 'aria-label': 'Tools' },
+      ...TOOLS.map((t) => { const e = button(t.icon, t.name, () => { g.audio.play('tap'); b.setTool(t.id); this.build(); }, 'tool'); e.dataset.tool = t.id; return e; }));
+    this.el.undo = button(ICON.undo, 'Undo', () => b.undo(), 'tool');
+    this.el.redo = button(ICON.redo, 'Redo', () => b.redo(), 'tool');
+    const right = h('div', { class: 'side right' }, button(ICON.turn, 'Turn', () => b.rotate(), 'tool turn'), this.el.undo, this.el.redo);
+
+    this.el.colors = h('div', { class: 'colors', role: 'group', 'aria-label': 'Colours' },
+      ...COLORS.map((c, i) => h('button', { type: 'button', style: `--c:${c.hex}`, 'aria-label': c.name, title: c.name, 'data-c': String(i), click: () => { g.audio.play('tap'); b.setColor(i); this.build(true); } })));
+    this.el.tabs = h('div', { class: 'tabs', role: 'group', 'aria-label': 'Kinds of piece' },
+      ...TABS.map((t) => {
+        const e = h('button', { type: 'button', 'aria-label': t.name, title: t.name, click: () => { g.audio.play('tap'); this.tab = t.id; this.build(true); } }, this.picOf(t.icon, NATURAL[t.icon] ?? 7, 34));
+        e.dataset.tab = t.id;
+        return e;
+      }));
+    this.el.parts = h('div', { class: 'parts' });
+    this.el.tray = h('footer', { class: 'tray' }, this.el.colors, h('div', { class: 'shelf' }, this.el.tabs, this.el.parts));
+    this.root.append(top, this.el.tools, right, this.el.tray);
+    this.build(true);
+    this.buildState();
+  }
+
+  /** Refresh which tool, colour and piece are chosen. `pictures` redraws the tray too. */
+  build(pictures = false) {
+    if (this.g.mode !== 'build') return;
+    const b = this.g.build;
+    const held = PART[b.held];
+    if (held && this.tab !== held.group && !pictures) { this.tab = held.group; pictures = true; }
+    const mark = (e: Element, on: boolean) => e.setAttribute('aria-pressed', String(on));
+    for (const e of this.el.tools.children) mark(e, (e as HTMLElement).dataset.tool === b.tool);
+    for (const e of this.el.colors.children) mark(e, (e as HTMLElement).dataset.c === String(b.color));
+    for (const e of this.el.tabs.children) mark(e, (e as HTMLElement).dataset.tab === this.tab);
+    if (pictures) this.fillParts();
+    for (const e of this.el.parts.children) {
+      const on = (e as HTMLElement).dataset.id === b.held;
+      mark(e, on && b.tool === 'build');
+      // Slide the shelf only when the chosen piece is out of sight.
+      const r = e.getBoundingClientRect(), box = this.el.parts.getBoundingClientRect();
+      if (on && (r.left < box.left || r.right > box.right)) this.el.parts.scrollLeft += r.left - box.left - box.width / 2 + r.width / 2;
+    }
+  }
+
+  private fillParts() {
+    const { g } = this, b = g.build;
+    const ids = this.tab === 'mine' ? g.save.models.map((m) => `m:${m}`) : PARTS.filter((p) => p.group === this.tab).map((p) => p.id);
+    const scroll = this.el.parts.scrollLeft, same = this.el.parts.dataset.tab === this.tab;
+    this.el.parts.replaceChildren(...ids.map((id) => {
+      const name = id.startsWith('m:') ? MODEL[id.slice(2)].name : PART[id].name;
+      const e = h('button', { type: 'button', 'aria-label': name, title: name, 'data-id': id }, this.picOf(id, b.color));
+      e.addEventListener('pointerdown', (ev) => { this.choose(id); g.input.dragFrom(ev, this.el.tray); });
+      e.addEventListener('click', () => { this.choose(id); g.audio.play('tap'); });
+      return e;
+    }));
+    if (this.tab === 'mine') this.el.parts.append(button(ICON.plus, ids.length ? 'More' : 'Finish a guided build to get it here', () => { g.audio.play('tap'); this.modelsDialog(); }, ids.length ? '' : 'wide'));
+    this.el.parts.dataset.tab = this.tab;
+    this.el.parts.scrollLeft = same ? scroll : 0;
+  }
+  private choose(id: string) {
+    if (this.g.build.held === id && this.g.build.tool === 'build') return;
+    this.g.build.pick(id);
+    this.build();
+  }
+
+  buildState() {
+    if (this.g.mode !== 'build' || !this.el.undo) return;
+    const { g } = this;
+    (this.el.undo as HTMLButtonElement).disabled = !g.build.canUndo;
+    (this.el.redo as HTMLButtonElement).disabled = !g.build.canRedo;
+    this.el.night.innerHTML = g.current.night ? ICON.sun : ICON.moon;
+    this.el.night.setAttribute('aria-label', g.current.night ? 'Day' : 'Night');
+    this.el.night.hidden = g.current.theme === 'moon';
+    const next = IDEAS.find((i) => !g.save.ideas.includes(i.id));
+    this.el.idea.replaceChildren(h('i', { html: ICON.bulb }));
+    if (next) {
+      const n = Math.min(next.goal, next.count(g.build.own()));
+      this.el.idea.append(h('span', {}, next.text), h('b', {}, `${n}/${next.goal}`));
+    } else this.el.idea.append(h('span', {}, 'Every idea done!'));
+  }
+
+  // ---------- Guided builds ----------
+  private guideScreen() {
+    const { g } = this;
+    this.el.bar = h('div', { class: 'progress', role: 'progressbar', 'aria-label': 'Progress' }, h('i'));
+    this.el.count = h('b');
+    this.el.parts = h('div', { class: 'parts needs' });
+    this.el.tray = h('footer', { class: 'tray slim' }, this.el.parts);
+    this.root.append(
+      h('header', { class: 'top' }, this.back(), this.el.bar, this.el.count),
+      h('div', { class: 'goal', role: 'img', 'aria-label': `Finished ${g.guide.model.name}` }, this.pic(g.guide.model.bricks, 104)),
+      this.el.tray,
+    );
+    this.guide();
+  }
+  guide() {
+    const { g } = this, m = g.guide;
+    if (g.mode !== 'guide' || !this.el.bar) return;
+    this.el.bar.firstElementChild!.setAttribute('style', `width:${(m.done / m.total) * 100}%`);
+    this.el.bar.setAttribute('aria-valuenow', String(Math.round((m.done / m.total) * 100)));
+    this.el.count.textContent = `${m.done}/${m.total}`;
+    if (m.finished) { this.el.tray.classList.add('away'); return; }
+    this.el.parts.replaceChildren(...m.needs().map(({ kind, b, n }) => {
+      const label = `${COLORS[b.c].name} ${PART[b.p].name}, ${n} to place`;
+      const e = h('button', { type: 'button', 'aria-label': label, title: `${COLORS[b.c].name} ${PART[b.p].name}`, 'aria-pressed': String(kind === m.held), 'data-id': kind }, this.pic([{ ...b, x: 0, y: 0, z: 0, r: 0 }], 72), h('b', {}, `×${n}`));
+      e.addEventListener('click', () => m.pick(kind));
+      return e;
+    }));
+  }
+  wiggle(kind: string) {
+    const e = [...this.el.parts.children].find((x) => (x as HTMLElement).dataset.id === kind);
+    if (!e) return;
+    e.classList.remove('wiggle');
+    void (e as HTMLElement).offsetWidth;
+    e.classList.add('wiggle');
+  }
+  win(m: Model, first: boolean) {
+    const { g } = this;
+    const next = MODELS.find((x) => !g.save.models.includes(x.id));
+    const d = this.dialog(m.name, 'win',
+      this.pic(m.bricks, 170),
+      h('p', { class: 'say' }, m.cheer),
+      ...(first ? [h('div', { class: 'earned', html: `${ICON.star}${ICON.star}`, role: 'img', 'aria-label': 'You earned 2 stars' })] : []),
+      h('div', { class: 'row' },
+        button(ICON.brick, 'Put it in my world', () => { d.close(); g.build.held = `m:${m.id}`; g.build.tool = 'build'; this.tab = 'mine'; g.go('build'); }, 'mid main'),
+        ...(next ? [button(ICON.book, `Build the ${next.name.toLowerCase()}`, () => { d.close(); g.go('guide', next.id); }, 'mid')] : []),
+      ));
+    g.audio.play('star');
+    g.hint(m.cheer);
+  }
+
+  // ---------- Explore ----------
+  private playScreen() {
+    const { g } = this, p = g.play;
+    this.el.gems = h('div', { class: 'stars' });
+    this.el.fix = button(ICON.magnet, 'Snap it back', () => p.snapBack(), 'mid fix');
+    const knob = h('i');
+    const stick = h('div', { class: 'stick', 'aria-hidden': 'true' }, knob);
+    let id = -1;
+    const at = (e: PointerEvent) => {
+      const r = stick.getBoundingClientRect(), R = r.width / 2;
+      let x = (e.clientX - r.left - R) / R, y = (e.clientY - r.top - R) / R;
+      const n = Math.hypot(x, y);
+      if (n > 1) { x /= n; y /= n; }
+      p.stick = n < 0.15 ? { x: 0, y: 0 } : { x, y };
+      knob.style.transform = `translate(${x * R * 0.6}px, ${y * R * 0.6}px)`;
+    };
+    stick.addEventListener('pointerdown', (e) => { id = e.pointerId; stick.setPointerCapture(id); at(e); });
+    stick.addEventListener('pointermove', (e) => { if (e.pointerId === id) at(e); });
+    for (const n of ['pointerup', 'pointercancel']) stick.addEventListener(n, () => { id = -1; p.stick = { x: 0, y: 0 }; knob.style.transform = ''; });
+    const act = (icon: string, label: string, cls: string, fn: () => void) => {
+      const e = button(icon, label, () => {}, cls);
+      // Act on press, not release, so jumping feels instant.
+      e.addEventListener('pointerdown', (ev) => { ev.preventDefault(); fn(); });
+      e.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') fn(); });
+      return e;
+    };
+    this.root.append(
+      h('header', { class: 'top' }, this.back(), this.el.gems, h('i', { class: 'gap' }), button(ICON.brick, 'Build', () => { g.audio.play('tap'); g.go('build'); }, 'go')),
+      this.el.fix, stick,
+      h('div', { class: 'acts' }, act(ICON.ball, 'Throw', 'act throw', () => p.throwBall()), act(ICON.jump, 'Jump', 'act jump', () => p.jump())),
+    );
+    this.play();
+  }
+  play() {
+    if (this.g.mode !== 'play' || !this.el.gems) return;
+    const p = this.g.play;
+    this.el.gems.innerHTML = `${ICON.gem}<b>${p.found}/${p.total}</b>`;
+    this.el.gems.setAttribute('aria-label', `${p.found} of ${p.total} gems found`);
+    this.el.fix.hidden = !p.broken;
+  }
+
+  // ---------- Messages ----------
+  bubble(text: string) {
+    document.querySelector('.bubble')?.remove();
+    const e = h('div', { class: 'bubble', role: 'status', click: () => e.remove() }, h('i', { class: 'face', style: `--c:${COLORS[this.g.save.nub.color].hex}` }), h('p', {}, text));
+    document.body.append(e);
+    clearTimeout(this.bubbleTimer);
+    this.bubbleTimer = window.setTimeout(() => e.remove(), 6500);
+  }
+  starFly(text: string) {
+    const hat = HATS.find((x) => x.stars === this.g.stars);
+    this.g.hint(hat ? `${text}. New hat for Nub: ${hat.name}!` : text);
+    const e = h('div', { class: 'starfly', html: ICON.star, 'aria-hidden': 'true' });
+    document.body.append(e);
+    setTimeout(() => e.remove(), 1800);
+  }
+  saveTrouble() {
+    if (this.warned) return;
+    this.warned = true;
+    this.bubble('This browser is not keeping saves, so your world will go away when you close the game.');
+  }
+
+  // ---------- Dialogs ----------
+  private dialog(title: string, cls: string, ...kids: (Node | string)[]): HTMLDialogElement {
+    document.querySelectorAll('dialog').forEach((d) => d.remove());
+    this.g.build.leave();
+    this.g.play.release();
+    const d = h('dialog', { class: cls, 'aria-label': title }) as HTMLDialogElement;
+    d.append(h('div', { class: 'head' }, h('h2', {}, title), button(ICON.close, 'Close', () => { this.g.audio.play('tap'); d.close(); }, 'sq', false)), h('div', { class: 'body' }, ...kids));
+    d.addEventListener('close', () => d.remove());
+    d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
+    document.body.append(d);
+    d.showModal();
+    return d;
+  }
+
+  private modelsDialog() {
+    const { g } = this;
+    const d = this.dialog('Guided builds', 'wide', h('div', { class: 'cards' }, ...MODELS.map((m) => {
+      const done = g.save.models.includes(m.id);
+      const e = h('button', { type: 'button', class: done ? 'card done' : 'card', click: () => { d.close(); g.audio.play('tap'); g.go('guide', m.id); } },
+        this.pic(m.bricks, 116),
+        h('span', {}, m.name),
+        h('small', { class: `level l${m.level}`, 'aria-label': ['', 'Easy', 'Medium', 'Tricky'][m.level] }, ...Array.from({ length: 3 }, () => h('i'))));
+      if (done) e.append(h('em', { html: ICON.star, 'aria-label': 'Finished' }));
+      return e;
+    })));
+  }
+
+  private ideasDialog() {
+    const own = this.g.build.own();
+    this.dialog('Ideas', 'wide', h('div', { class: 'ideas' }, ...IDEAS.map((i) => {
+      const done = this.g.save.ideas.includes(i.id);
+      const n = done ? i.goal : Math.min(i.goal, i.count(own));
+      return h('div', { class: done ? 'done' : '' },
+        this.picOf(i.icon, NATURAL[i.icon] ?? 0, 52),
+        h('div', {}, h('p', {}, i.text), h('div', { class: 'progress' }, h('i', { style: `width:${(n / i.goal) * 100}%` }))),
+        h('span', { class: done ? 'got' : 'want', html: ICON.star, 'aria-label': done ? 'Done' : `${n} of ${i.goal}` }));
+    })));
+  }
+
+  private worldsDialog() {
+    const { g } = this;
+    g.saveNow();
+    const list = h('div', { class: 'cards worlds' });
+    const d = this.dialog('My worlds', 'wide', list, h('h3', {}, 'New world'), h('div', { class: 'themes' },
+      ...(Object.keys(THEMES) as ThemeId[]).map((t) => {
+        const b = h('button', { type: 'button', style: `--sky:${THEMES[t].skyTop};--sea:${THEMES[t].sea};--land:${THEMES[t].ground}`, click: () => {
+          if (!g.createWorld(t)) { g.audio.play('no'); g.hint(`You have ${MAX_WORLDS} worlds already. Throw one away to make room.`); return; }
+          d.close(); g.audio.play('whoosh'); g.go('build');
+        } }, h('i'), h('span', {}, THEMES[t].name));
+        return b;
+      })));
+    for (const w of g.save.worlds) {
+      const items = unpack(w.bricks).slice(0, 500), t = THEMES[w.theme];
+      const card = h('div', { class: w.id === g.save.current ? 'card now' : 'card' },
+        h('button', { type: 'button', class: 'open', 'aria-label': `Open ${t.name} world, ${w.bricks.length} pieces`, style: `--sky:${t.skyTop};--land:${t.ground}`, click: () => { d.close(); g.audio.play('tap'); if (w.id !== g.save.current) g.openWorld(w.id); g.go('build'); } },
+          items.length ? this.pic(items, 230) : h('i'), h('span', {}, t.name)));
+      if (g.save.worlds.length > 1) card.append(button(ICON.bin, `Throw away ${t.name} world`, () => this.confirm(`Throw this ${t.name.toLowerCase()} world away?`, 'You can’t get it back.', 'Throw away', () => { g.deleteWorld(w.id); g.audio.play('pop'); this.worldsDialog(); }, () => this.worldsDialog()), 'sq bin', false));
+      list.append(card);
+    }
+  }
+  private confirm(title: string, text: string, yes: string, ok: () => void, no: () => void) {
+    this.dialog(title, 'ask', h('p', {}, text), h('div', { class: 'row' }, button(ICON.check, 'Keep it', no, 'mid main'), button(ICON.bin, yes, ok, 'mid')));
+  }
+
+  private nubDialog() {
+    const { g } = this, stars = g.stars;
+    const look = document.createElement('canvas');
+    look.width = look.height = 400;
+    look.className = 'look';
+    const colors = h('div', { class: 'colors' }), hats = h('div', { class: 'hats' });
+    const paint = () => {
+      const { color, hat } = g.save.nub;
+      g.nub.dress(color, hat);
+      g.stage.portrait(look, g.nub.group);
+      [...colors.children].forEach((e, i) => e.setAttribute('aria-pressed', String(i === color)));
+      [...hats.children].forEach((e, i) => e.setAttribute('aria-pressed', String(i === hat)));
+      g.saveSoon();
+    };
+    COLORS.forEach((c, i) => colors.append(h('button', { type: 'button', style: `--c:${c.hex}`, 'aria-label': c.name, title: c.name, click: () => { g.save.nub.color = i; g.audio.play('paint'); paint(); } })));
+    HATS.forEach((x, i) => {
+      const open = stars >= x.stars;
+      const c = document.createElement('canvas');
+      c.width = c.height = 128;
+      g.nub.dress(1, i);
+      g.stage.portrait(c, g.nub.group, 0.86);
+      const e = h('button', { type: 'button', 'aria-label': open ? x.name : `${x.name}, needs ${x.stars} stars`, title: x.name, class: open ? '' : 'locked', click: () => {
+        if (!open) { g.audio.play('no'); g.hint(`Collect ${x.stars} stars to get the ${x.name.toLowerCase()}.`); return; }
+        g.save.nub.hat = i; g.audio.play('snap'); paint();
+      } }, c);
+      if (!open) e.append(h('b', { html: `${ICON.star}${x.stars}` }));
+      hats.append(e);
+    });
+    const d = this.dialog('My Nub', 'nub', look, h('div', {}, colors, hats));
+    paint();
+    d.addEventListener('close', () => { if (g.mode === 'home') this.show('home'); });
+  }
+
+  private settingsDialog() {
+    const { g } = this;
+    const row = (icon: string, label: string, key: 'sound' | 'music' | 'voice') => {
+      const e = h('button', { type: 'button', role: 'switch', class: 'switch', 'aria-checked': String(g.save[key]), html: icon, click: () => {
+        g.save[key] = !g.save[key];
+        g.audio.sound = g.save.sound; g.audio.music = g.save.music;
+        e.setAttribute('aria-checked', String(g.save[key]));
+        g.audio.play('tap');
+        g.saveSoon();
+      } }, h('span', {}, label), h('i'));
+      return e;
+    };
+    this.dialog('Settings', 'set', row(ICON.sound, 'Sounds', 'sound'), row(ICON.music, 'Music', 'music'), row(ICON.talk, 'Read tips aloud', 'voice'),
+      h('details', {}, h('summary', {}, 'For grown-ups'),
+        h('p', {}, 'Snapton has no adverts, no chat, no accounts and nothing to buy. Worlds are saved in this browser on this device only, so clearing the browser’s data deletes them.'),
+        h('p', {}, 'On a computer: arrow keys move the piece and Enter places it. R turns, C changes colour, B builds, M moves, P paints, X removes, Q and E look around, and Ctrl+Z undoes.')));
+  }
+
+  private photo() {
+    const { g } = this;
+    g.build.leave();
+    g.audio.play('snap');
+    g.stage.inset(0);
+    g.draw(0);
+    const c = document.createElement('canvas');
+    c.width = g.stage.canvas.width; c.height = g.stage.canvas.height;
+    c.getContext('2d')!.drawImage(g.stage.canvas, 0, 0);
+    g.stage.inset(this.trayHeight());
+    const url = c.toDataURL('image/jpeg', 0.92);
+    this.dialog('Your picture', 'photo', h('img', { src: url, alt: 'A picture of your world' }),
+      ...(CAN_DOWNLOAD ? [h('div', { class: 'row' }, h('a', { class: 'mid main', href: url, download: 'my-snapton-world.jpg' }, 'Save picture'))] : []));
+  }
+}

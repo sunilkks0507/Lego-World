@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Snapton</title>
+    <meta name="claude:search" content="Snapton is a 3D brick-building game for children aged 5 and up. Build freely on an island with snap-together bricks, follow guided builds piece by piece, then walk, jump and bounce around your own world as a little block character. Bright toy colours, works with touch, mouse and keyboard." />
+    <meta name="description" content="Snap bricks together, build a world, then jump inside and explore it. For builders aged 5 and up." />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#3f9df0" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./icon-192.png" />
+  </head>
+  <body>
+    <canvas id="world" aria-label="Your brick world" tabindex="-1"></canvas>
+    <div id="ui"></div>
+    <div id="sorry" hidden>
+      <h1>Snapton can’t start here</h1>
+      <p>This browser or device can’t show 3D pictures. Try a newer browser such as Chrome, Safari, Edge or Firefox.</p>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
