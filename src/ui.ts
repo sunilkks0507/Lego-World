@@ -14,7 +14,9 @@ const TABS: { id: Tab; name: string; icon: string }[] = [
   { id: 'bricks', name: 'Bricks', icon: 'b22' },
   { id: 'plates', name: 'Plates', icon: 'p22' },
   { id: 'roofs', name: 'Roofs', icon: 'slope2' },
-  { id: 'house', name: 'House', icon: 'door' },
+  { id: 'house', name: 'Doors', icon: 'door' },
+  { id: 'wheels', name: 'Wheels', icon: 'wheel3' },
+  { id: 'vehicles', name: 'Vehicles', icon: 'windscreen' },
   { id: 'nature', name: 'Nature', icon: 'tree' },
   { id: 'fun', name: 'Fun', icon: 'eye' },
   { id: 'mine', name: 'My models', icon: 'm:duck' },
@@ -26,7 +28,7 @@ const TOOLS: { id: Tool; name: string; icon: string }[] = [
   { id: 'erase', name: 'Remove', icon: ICON.erase },
 ];
 /** Pictures of plants and lamps look best in their own colours. */
-const NATURAL: Record<string, number> = { tree: 4, pine: 5, bush: 3, flower: 9, rock: 11 };
+const NATURAL: Record<string, number> = { tree: 4, pine: 5, bush: 3, flower: 9, rock: 11, wheel3: 2, windscreen: 0, door: 5, slope2: 0, p22: 3, eye: 8 };
 
 /** The preview build runs inside a frame where files cannot be downloaded. */
 const CAN_DOWNLOAD = import.meta.env.MODE !== 'single';
@@ -74,7 +76,7 @@ export class UI {
   }
 
   trayHeight(): number {
-    return this.el.tray?.isConnected ? this.el.tray.offsetHeight : 0;
+    return this.el.tray?.isConnected && !this.g.copy.looking ? this.el.tray.offsetHeight : 0;
   }
 
   show(mode: Mode) {
@@ -83,10 +85,14 @@ export class UI {
     this.root.dataset.mode = mode;
     this.el = {};
     if (mode === 'home') this.home();
-    if (mode === 'build') this.buildScreen();
+    if (mode === 'build' || mode === 'copy') this.buildScreen();
     if (mode === 'guide') this.guideScreen();
     if (mode === 'play') this.playScreen();
+    this.measure();
   }
+
+  /** Let the stylesheet keep things clear of the tray, whatever its height. */
+  private measure() { document.documentElement.style.setProperty('--tray', `${this.trayHeight()}px`); }
 
   private starChip(): HTMLElement {
     const n = this.g.stars;
@@ -107,8 +113,10 @@ export class UI {
       h('div', { class: 'home' },
         logo,
         h('div', { class: 'doors' },
-          button(ICON.brick, 'Build', tap(() => g.go('build')), 'big b1'),
+          button(ICON.brick, 'Free build', tap(() => g.openFree()), 'big b1'),
+          button(ICON.look, 'Copy a model', tap(() => this.modelsDialog('copy')), 'big b4'),
           button(ICON.book, 'Guided builds', tap(() => this.modelsDialog()), 'big b2'),
+          button(ICON.town, 'My town', tap(() => g.openTown()), 'big b5'),
           button(ICON.play, 'Explore', tap(() => g.go('play')), 'big b3'),
         ),
         h('div', { class: 'row' },
@@ -129,11 +137,17 @@ export class UI {
     const { g } = this, b = g.build;
     this.el.idea = h('button', { type: 'button', class: 'idea', click: () => { g.audio.play('tap'); this.ideasDialog(); } });
     this.el.night = button(ICON.moon, 'Night', () => { g.toggleNight(); this.buildState(); }, 'sq', false);
+    const copy = g.mode === 'copy';
+    const clear = button(ICON.sweep, 'Clear the platform', () => {
+      if (!g.world.bricks.size) return g.audio.play('no');
+      const d = this.confirm('Take everything off?', 'Undo can bring it back.', 'Take it off', () => { d.close(); b.clearAll(); }, () => d.close());
+    }, 'sq', false);
     const top = h('header', { class: 'top' },
-      this.back(), this.el.idea, h('i', { class: 'gap' }),
-      this.el.night,
+      this.back(), ...(copy || g.isFree ? [clear] : [this.el.idea]), h('i', { class: 'gap' }),
+      ...(copy ? [] : [this.el.night]),
       button(ICON.camera, 'Take a picture', () => this.photo(), 'sq', false),
-      button(ICON.play, 'Explore', () => { g.audio.play('tap'); g.go('play'); }, 'go'),
+      copy ? button(ICON.check, 'Finished', () => g.copy.finish(), 'go')
+        : button(ICON.play, 'Explore', () => { g.audio.play('tap'); g.go('play'); }, 'go'),
     );
     this.el.tools = h('div', { class: 'side left', role: 'group', 'aria-label': 'Tools' },
       ...TOOLS.map((t) => { const e = button(t.icon, t.name, () => { g.audio.play('tap'); b.setTool(t.id); this.build(); }, 'tool'); e.dataset.tool = t.id; return e; }));
@@ -145,35 +159,59 @@ export class UI {
       ...COLORS.map((c, i) => h('button', { type: 'button', style: `--c:${c.hex}`, 'aria-label': c.name, title: c.name, 'data-c': String(i), click: () => { g.audio.play('tap'); b.setColor(i); this.build(true); } })));
     this.el.tabs = h('div', { class: 'tabs', role: 'group', 'aria-label': 'Kinds of piece' },
       ...TABS.map((t) => {
-        const e = h('button', { type: 'button', 'aria-label': t.name, title: t.name, click: () => { g.audio.play('tap'); this.tab = t.id; this.build(true); } }, this.picOf(t.icon, NATURAL[t.icon] ?? 7, 34));
+        const e = h('button', { type: 'button', 'aria-label': t.name, title: t.name, click: () => { g.audio.play('tap'); this.tab = t.id; this.build(true); } }, this.picOf(t.icon, NATURAL[t.icon] ?? 7, 36), h('span', {}, t.name));
         e.dataset.tab = t.id;
         return e;
       }));
     this.el.parts = h('div', { class: 'parts' });
     this.el.tray = h('footer', { class: 'tray' }, this.el.colors, h('div', { class: 'shelf' }, this.el.tabs, this.el.parts));
     this.root.append(top, this.el.tools, right, this.el.tray);
+    if (copy) this.root.append(...this.modelCard());
     this.build(true);
     this.buildState();
   }
 
+  /** The little finished model in the corner, and the controls for seeing it up close. */
+  private modelCard(): HTMLElement[] {
+    const { g } = this, tap = (fn: () => void) => () => { g.audio.play('tap'); fn(); };
+    const card = h('button', { type: 'button', class: 'goal model', 'aria-label': `See the ${g.copy.model.name.toLowerCase()} bigger`, click: tap(() => g.copy.look()) },
+      this.pic(g.copy.model.bricks, 112), h('i', { html: ICON.zoomIn }));
+    const close = h('div', { class: 'closeup' },
+      h('h2', {}, g.copy.model.name),
+      h('div', { class: 'zoom' }, button(ICON.zoomIn, 'Bigger', tap(() => g.rig.zoom(0.78)), 'act'), button(ICON.zoomOut, 'Smaller', tap(() => g.rig.zoom(1.28)), 'act')),
+      button(ICON.brick, 'Back to building', tap(() => g.copy.back()), 'mid main'));
+    return [card, close];
+  }
+  look(on: boolean) {
+    this.root.classList.toggle('looking', on);
+    document.querySelector('.bubble')?.remove();
+  }
+
   /** Refresh which tool, colour and piece are chosen. `pictures` redraws the tray too. */
   build(pictures = false) {
-    if (this.g.mode !== 'build') return;
+    if (!this.g.building) return;
     const b = this.g.build;
     const held = PART[b.held];
     if (held && this.tab !== held.group && !pictures) { this.tab = held.group; pictures = true; }
     const mark = (e: Element, on: boolean) => e.setAttribute('aria-pressed', String(on));
     for (const e of this.el.tools.children) mark(e, (e as HTMLElement).dataset.tool === b.tool);
     for (const e of this.el.colors.children) mark(e, (e as HTMLElement).dataset.c === String(b.color));
-    for (const e of this.el.tabs.children) mark(e, (e as HTMLElement).dataset.tab === this.tab);
+    for (const e of this.el.tabs.children) {
+      const on = (e as HTMLElement).dataset.tab === this.tab;
+      mark(e, on);
+      if (on) this.reveal(e, this.el.tabs);
+    }
     if (pictures) this.fillParts();
     for (const e of this.el.parts.children) {
       const on = (e as HTMLElement).dataset.id === b.held;
       mark(e, on && b.tool === 'build');
-      // Slide the shelf only when the chosen piece is out of sight.
-      const r = e.getBoundingClientRect(), box = this.el.parts.getBoundingClientRect();
-      if (on && (r.left < box.left || r.right > box.right)) this.el.parts.scrollLeft += r.left - box.left - box.width / 2 + r.width / 2;
+      if (on) this.reveal(e, this.el.parts);
     }
+  }
+  /** Slide a shelf, but only when the chosen button is out of sight. */
+  private reveal(e: Element, shelf: HTMLElement) {
+    const r = e.getBoundingClientRect(), box = shelf.getBoundingClientRect();
+    if (r.left < box.left || r.right > box.right) shelf.scrollLeft += r.left - box.left - box.width / 2 + r.width / 2;
   }
 
   private fillParts() {
@@ -198,7 +236,7 @@ export class UI {
   }
 
   buildState() {
-    if (this.g.mode !== 'build' || !this.el.undo) return;
+    if (!this.g.building || !this.el.undo) return;
     const { g } = this;
     (this.el.undo as HTMLButtonElement).disabled = !g.build.canUndo;
     (this.el.redo as HTMLButtonElement).disabled = !g.build.canRedo;
@@ -247,6 +285,19 @@ export class UI {
     e.classList.remove('wiggle');
     void (e as HTMLElement).offsetWidth;
     e.classList.add('wiggle');
+  }
+  finished(m: Model, mine: Loose[], exact: boolean, star: boolean) {
+    const { g } = this;
+    const words = exact ? 'Wow, a perfect match!' : 'Great building!';
+    const next = MODELS.find((x) => x.id !== m.id && !g.save.copied.includes(x.id));
+    const d = this.dialog(m.name, 'win',
+      h('div', { class: 'pair' }, h('figure', {}, this.pic(m.bricks, 140), h('figcaption', {}, 'The model')), h('figure', {}, this.pic(mine.slice(0, 500), 140), h('figcaption', {}, 'Yours'))),
+      h('p', { class: 'say' }, words),
+      ...(star ? [h('div', { class: 'earned', html: ICON.star, role: 'img', 'aria-label': 'You earned a star' })] : []),
+      h('div', { class: 'row' },
+        button(ICON.brick, 'Keep building', () => d.close(), 'mid main'),
+        ...(next ? [button(ICON.look, `Copy the ${next.name.toLowerCase()}`, () => { d.close(); g.go('copy', next.id); }, 'mid')] : [])));
+    g.hint(words);
   }
   win(m: Model, first: boolean) {
     const { g } = this;
@@ -339,11 +390,11 @@ export class UI {
     return d;
   }
 
-  private modelsDialog() {
+  private modelsDialog(mode: 'guide' | 'copy' = 'guide') {
     const { g } = this;
-    const d = this.dialog('Guided builds', 'wide', h('div', { class: 'cards' }, ...MODELS.map((m) => {
-      const done = g.save.models.includes(m.id);
-      const e = h('button', { type: 'button', class: done ? 'card done' : 'card', click: () => { d.close(); g.audio.play('tap'); g.go('guide', m.id); } },
+    const d = this.dialog(mode === 'copy' ? 'Copy a model' : 'Guided builds', 'wide', h('div', { class: 'cards' }, ...MODELS.map((m) => {
+      const done = (mode === 'copy' ? g.save.copied : g.save.models).includes(m.id);
+      const e = h('button', { type: 'button', class: done ? 'card done' : 'card', click: () => { d.close(); g.audio.play('tap'); g.go(mode, m.id); } },
         this.pic(m.bricks, 116),
         h('span', {}, m.name),
         h('small', { class: `level l${m.level}`, 'aria-label': ['', 'Easy', 'Medium', 'Tricky'][m.level] }, ...Array.from({ length: 3 }, () => h('i'))));
@@ -377,16 +428,16 @@ export class UI {
         return b;
       })));
     for (const w of g.save.worlds) {
-      const items = unpack(w.bricks).slice(0, 500), t = THEMES[w.theme];
+      const items = unpack(w.bricks).slice(0, 500), t = THEMES[w.theme], name = w.free ? 'Free build' : t.name;
       const card = h('div', { class: w.id === g.save.current ? 'card now' : 'card' },
-        h('button', { type: 'button', class: 'open', 'aria-label': `Open ${t.name} world, ${w.bricks.length} pieces`, style: `--sky:${t.skyTop};--land:${t.ground}`, click: () => { d.close(); g.audio.play('tap'); if (w.id !== g.save.current) g.openWorld(w.id); g.go('build'); } },
-          items.length ? this.pic(items, 230) : h('i'), h('span', {}, t.name)));
-      if (g.save.worlds.length > 1) card.append(button(ICON.bin, `Throw away ${t.name} world`, () => this.confirm(`Throw this ${t.name.toLowerCase()} world away?`, 'You can’t get it back.', 'Throw away', () => { g.deleteWorld(w.id); g.audio.play('pop'); this.worldsDialog(); }, () => this.worldsDialog()), 'sq bin', false));
+        h('button', { type: 'button', class: 'open', 'aria-label': `Open ${name}, ${w.bricks.length} pieces`, style: `--sky:${t.skyTop};--land:${t.ground}`, click: () => { d.close(); g.audio.play('tap'); if (w.id !== g.save.current) g.openWorld(w.id); g.go('build'); } },
+          items.length ? this.pic(items, 230) : h('i'), h('span', {}, name)));
+      if (g.save.worlds.length > 1) card.append(button(ICON.bin, `Throw away ${name}`, () => this.confirm(`Throw this ${w.free ? 'free build' : `${t.name.toLowerCase()} world`} away?`, 'You can’t get it back.', 'Throw away', () => { g.deleteWorld(w.id); g.audio.play('pop'); this.worldsDialog(); }, () => this.worldsDialog()), 'sq bin', false));
       list.append(card);
     }
   }
-  private confirm(title: string, text: string, yes: string, ok: () => void, no: () => void) {
-    this.dialog(title, 'ask', h('p', {}, text), h('div', { class: 'row' }, button(ICON.check, 'Keep it', no, 'mid main'), button(ICON.bin, yes, ok, 'mid')));
+  private confirm(title: string, text: string, yes: string, ok: () => void, no: () => void): HTMLDialogElement {
+    return this.dialog(title, 'ask', h('p', {}, text), h('div', { class: 'row' }, button(ICON.check, 'Keep it', no, 'mid main'), button(ICON.bin, yes, ok, 'mid')));
   }
 
   private nubDialog() {

@@ -2,10 +2,11 @@
 
 A brick-building game for children aged 5 and up. It runs in the browser on phones, tablets, laptops and desktop computers.
 
-- **Build**: snap 35 kinds of piece in 14 colours onto an island. Pieces always find a place to click on, so there are no error messages.
-- **Guided builds**: 11 original models, from a duck to a castle tower. Pick the right piece, then tap where it glows. Finished models can be placed in your own world.
+- **Free build**: a completely empty platform and all 98 kinds of piece in 14 colours. No goals, tips or stars.
+- **Copy a model**: a small finished model sits in the corner of an empty platform. Zoom in to turn it around and look closely, then zoom out and carry on building.
+- **Guided builds**: 15 original models, from a duck to an airplane. Pick the right piece, then tap where it glows. Finished models can be placed in your own world.
 - **Explore**: walk around inside your world as Nub. Jump, bounce, find gems, and throw a ball at a wall. The magnet snaps everything back together.
-- **Ideas and stars**: 12 gentle challenges. Stars unlock hats for Nub.
+- **My town**: a starter town to build on, with 12 gentle challenges. Stars unlock hats for Nub.
 - **Worlds**: up to 8 saved worlds, on a meadow, a beach, snow or the moon, by day or night.
 
 There are no adverts, accounts, chat or purchases, and the game sends nothing anywhere. Worlds are saved in the browser on the device. After the first visit it also opens without internet.
@@ -42,7 +43,9 @@ In the repository, open **Settings → Pages** and choose **GitHub Actions** as 
 
 - `src/core`: the rules, with no graphics. Pieces (`parts.ts`), the grid (`grid.ts`), models (`models.ts`), challenges (`ideas.ts`), saves (`store.ts`).
 - `src/render`: shapes, scenery, camera and Nub.
-- `src/modes`: building, guided builds and exploring.
+- `src/modes`: building (`build.ts`), copying a model (`copy.ts`), guided builds (`guide.ts`) and exploring (`play.ts`).
+
+Free build, Copy a model and My town all place pieces through `BuildMode`, so a change there reaches all three.
 - `src/ui.ts`, `src/input.ts`, `src/audio.ts`: screens, touch and mouse, and sound, which is all generated in code.
 
-To add a model, list its pieces in `src/core/models.ts`. The tests check that it can be built from the ground up.
+To add a piece, give it a line in `src/core/parts.ts` and a shape in `src/render/geometry.ts`. To add a model, list its pieces in `src/core/models.ts`. The tests check that it can be built from the ground up.

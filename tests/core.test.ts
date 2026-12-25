@@ -1,20 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { World, groupPiece, singlePiece, eachCell, type Hit } from '../src/core/grid';
-import { MODELS, starterTown, stepsOf } from '../src/core/models';
+import { World, groupPiece, singlePiece, type Hit } from '../src/core/grid';
+import { MODELS, sameBuild, starterTown, stepsOf } from '../src/core/models';
 import { IDEAS } from '../src/core/ideas';
-import { PART } from '../src/core/parts';
+import { PART, PARTS } from '../src/core/parts';
 import { freshSave, pack, parseSave, unpack } from '../src/core/store';
 
 const top = (x: number, y: number, z: number): Hit => ({ x, y, z, n: [0, 1, 0], px: x + 0.5, pz: z + 0.5, dist: 1 });
 
 describe('models', () => {
   for (const m of MODELS) {
-    it(`${m.name} can be built in order, with every piece held up from below`, () => {
+    it(`${m.name} can be built in order, with every piece holding on to something`, () => {
       const w = new World();
       for (const step of stepsOf(m)) for (const b of step) {
         expect(w.fits(b), `${b.p} at ${b.x},${b.y},${b.z} overlaps`).toBe(true);
-        const held = b.y === 0 || !eachCell(b, (x, y, z) => !w.at(x, y - 1, z));
-        expect(held, `${b.p} at ${b.x},${b.y},${b.z} floats`).toBe(true);
+        expect(w.connected(b), `${b.p} at ${b.x},${b.y},${b.z} floats`).toBe(true);
         w.add(b);
       }
       expect(w.floating().size).toBe(0);
@@ -86,6 +85,40 @@ describe('ray casting', () => {
   });
 });
 
+describe('clip-on pieces', () => {
+  it('a wheel holds on to the side of a raised brick, and a plain brick does not', () => {
+    const w = new World();
+    w.add({ p: 'pillar', x: 10, y: 0, z: 10, r: 0, c: 0 });
+    w.add({ p: 'b24', x: 10, y: 6, z: 10, r: 0, c: 0 });
+    const hit: Hit = { x: 12, y: 6, z: 11, n: [0, 0, 1], px: 12.5, pz: 12, dist: 1 };
+    const at = w.settle(singlePiece('wheel', 0, 0), hit)!;
+    expect(at).toEqual({ x: 12, y: 6, z: 12 });
+    expect(w.settle(singlePiece('b12', 0, 0), hit)!.y).toBe(0);
+    w.add({ p: 'wheel', ...at, r: 0, c: 0 });
+    expect(w.floating().size).toBe(0);
+    w.remove(1);
+    expect(w.floating().size).toBe(2);
+  });
+});
+
+describe('pieces', () => {
+  it('have unique ids and at least one solid cell', () => {
+    expect(new Set(PARTS.map((p) => p.id)).size).toBe(PARTS.length);
+    for (const p of PARTS) expect(new World().fits({ p: p.id, x: 5, y: 0, z: 5, r: 1, c: 0 })).toBe(true);
+  });
+});
+
+describe('copying a model', () => {
+  it('spots a perfect copy however it is turned or placed, and only then', () => {
+    const m = MODELS[1].bricks;
+    const turned = groupPiece(m, 3).items.map((b) => ({ ...b, x: b.x + 9, z: b.z + 4 }));
+    expect(sameBuild(turned, m)).toBe(true);
+    expect(sameBuild(turned.slice(1), m)).toBe(false);
+    expect(sameBuild(turned.map((b, i) => (i ? b : { ...b, c: 13 })), m)).toBe(false);
+    expect(sameBuild([], m)).toBe(false);
+  });
+});
+
 describe('falling', () => {
   it('knows what is left hanging when a support goes', () => {
     const w = new World();
@@ -109,5 +142,8 @@ describe('ideas and saves', () => {
     for (const bad of [null, '', '{', '{"worlds":[]}', 'null']) expect(parseSave(bad).worlds.length).toBe(1);
     const s = freshSave();
     expect(parseSave(JSON.stringify({ ...s, gems: 4 })).gems).toBe(4);
+    // A save from before "Copy a model" existed.
+    const { copied: _a, copies: _b, ...old } = s;
+    expect(parseSave(JSON.stringify(old))).toMatchObject({ copied: [], copies: {} });
   });
 });

@@ -1,5 +1,5 @@
 import { C, PART } from './parts';
-import type { Loose } from './grid';
+import { groupPiece, type Loose } from './grid';
 
 /** Original Snapton models. Every one can be built from the ground up, layer by layer. */
 export interface Model {
@@ -141,6 +141,40 @@ const cottage: Row[] = [
   ['round', 5, 7, 1, 0, C.brown],
 ];
 
+const bike: Row[] = [
+  ['bikewheel', 0, 0, 1, 0, C.black], ['bikewheel', 5, 0, 1, 0, C.black],
+  ['frame', 3, 0, 1, 0, C.tomato],
+  ['saddle', 3, 6, 1, 0, C.brown], ['bars', 5, 6, 0, 0, C.tomato],
+  ['friend', 3, 7, 1, 1, C.sky],
+];
+
+const car: Row[] = [
+  ['axle', 1, 0, 0, 0, C.sunflower], ['axle', 5, 0, 0, 0, C.sunflower],
+  ['p44', 0, 2, 0, 0, C.black], ['p44', 4, 2, 0, 0, C.black], ['bumper', 8, 2, 0, 0, C.grey],
+  ['b24', 0, 3, 0, 1, C.tomato], ['seat', 2, 3, 0, 0, C.brown], ['seat', 2, 3, 2, 0, C.brown],
+  ['windscreen', 4, 3, 0, 0, C.tomato], ['b24', 6, 3, 0, 1, C.tomato],
+  ['light', 8, 4, 0, 0, C.white], ['light', 8, 4, 3, 0, C.white],
+  ['slope4', 0, 5, 0, 3, C.tomato],
+  ['p44', 1, 7, 0, 0, C.white],
+];
+
+const plane: Row[] = [
+  ['wheel1', 2, 0, 6, 0, C.grey], ['wheel1', 2, 0, 7, 0, C.grey], ['wheel1', 7, 0, 6, 0, C.grey], ['wheel1', 7, 0, 7, 0, C.grey],
+  ['b24', 0, 2, 6, 0, C.white], ['b24', 4, 2, 6, 0, C.white], ['nose', 8, 2, 6, 0, C.sky],
+  ['wingl', 4, 3, 8, 0, C.sky], ['wingr', 4, 3, 0, 0, C.sky],
+  ['b24', 0, 4, 6, 0, C.white], ['b12', 4, 4, 6, 1, C.white], ['cockpit', 5, 4, 6, 0, C.white],
+  ['jet', 4, 4, 11, 0, C.tangerine], ['jet', 4, 4, 2, 0, C.tangerine],
+  ['p16', 0, 6, 4, 1, C.sky], ['tail', 1, 6, 6, 0, C.tangerine],
+];
+
+const forest: Row[] = [
+  ['p66', 0, 0, 0, 0, C.leaf], ['p66', 6, 0, 0, 0, C.leaf],
+  ['bigtree', 0, 1, 0, 0, C.lime], ['pine', 5, 1, 0, 0, C.teal], ['tree', 8, 1, 1, 0, C.tangerine], ['pine', 10, 1, 3, 0, C.teal],
+  ['log', 4, 1, 4, 0, C.brown], ['mushroom', 1, 1, 4, 0, C.tomato], ['mushroom', 2, 1, 5, 0, C.tomato],
+  ['grass', 4, 1, 3, 0, C.lime], ['grass', 8, 1, 5, 0, C.lime], ['flower', 10, 1, 5, 0, C.pink], ['rock', 8, 1, 3, 0, C.grey],
+  ['pup', 5, 3, 4, 0, C.tangerine],
+];
+
 function tower(): Row[] {
   const rows: Row[] = [];
   const wall = C.violet, trim = C.sunflower;
@@ -170,15 +204,27 @@ export const MODELS: Model[] = [
   model('duck', 'Duck', 1, 'Quack quack! Well done!', duck),
   model('cat', 'Cat', 1, 'Meow! What a lovely cat!', cat),
   model('rocket', 'Rocket', 1, 'Three, two, one, blast off!', rocket),
+  model('bike', 'Bike', 1, 'Ring ring! Off we go!', bike),
   model('boat', 'Sailing boat', 2, 'Ahoy, captain!', boat),
   model('truck', 'Flower truck', 2, 'Beep beep! Flowers for everyone!', truck),
   model('dino', 'Dinosaur', 2, 'Roar! A friendly dinosaur!', dino),
+  model('car', 'Car', 2, 'Vroom vroom! Hop in!', car),
+  model('forest', 'Forest', 2, 'Shh, can you hear the leaves?', forest),
   model('cottage', 'Cottage', 3, 'Home sweet home!', cottage),
   model('lighthouse', 'Lighthouse', 3, 'Shine bright, lighthouse!', lighthouse),
   model('robot', 'Robot', 3, 'Beep boop! Hello, builder!', robot),
+  model('plane', 'Airplane', 3, 'Up, up and away!', plane),
   model('tower', 'Castle tower', 3, 'Three cheers for the royal builder!', tower()),
 ];
 export const MODEL = Object.fromEntries(MODELS.map((m) => [m.id, m])) as Record<string, Model>;
+
+/** True when a build has the same pieces, in the same colours and places, whichever way round it stands. */
+export function sameBuild(a: Loose[], b: Loose[]): boolean {
+  if (!a.length || a.length !== b.length) return false;
+  const list = (items: Loose[], r: number) => groupPiece(items, r).items.map((i) => `${i.p},${i.x},${i.y},${i.z},${i.c}`).sort().join(';');
+  const want = list(b, 0);
+  return [0, 1, 2, 3].some((r) => list(a, r) === want);
+}
 
 /** Split a model into short steps, one layer at a time, so there is never too much to look at. */
 export function stepsOf(m: Model, max = 6): Loose[][] {

@@ -32,6 +32,15 @@ export class BuildMode {
     g.stage.scene.add(this.ghost, this.frame);
   }
 
+  /** Take every piece off the platform. One undo brings them all back. */
+  clearAll() {
+    const all = [...this.g.world.bricks.values()];
+    if (!all.length) return;
+    this.commit([], all);
+    this.g.audio.play('whoosh');
+    this.refresh();
+  }
+
   enter() {
     this.undoList = [];
     this.redoList = [];
@@ -177,7 +186,7 @@ export class BuildMode {
     this.refresh();
   }
 
-  private lamps() {
+  lamps() {
     this.g.stage.setLamps([...this.g.world.bricks.values()].filter((b) => b.p === 'lamp').map((b) => basePoint(b)));
   }
   private changed() {
@@ -185,12 +194,14 @@ export class BuildMode {
     this.g.saveSoon();
     this.checkIdeas();
     this.g.ui.buildState();
-    if (this.g.world.bricks.size) this.g.learn('look');
+    // Free builds stay free of tips and goals.
+    if (this.g.world.bricks.size && !this.g.isFree) this.g.learn('look');
   }
 
   own(): Brick[] { return [...this.g.world.bricks.values()].filter((b) => !b.s); }
 
   private checkIdeas() {
+    if (this.g.mode !== 'build' || this.g.isFree) return;
     const own = this.own();
     for (const idea of IDEAS) {
       if (this.g.save.ideas.includes(idea.id) || idea.count(own) < idea.goal) continue;
