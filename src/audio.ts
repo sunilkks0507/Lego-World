@@ -8,6 +8,7 @@ export class Audio {
   private beat = 0;
   private nextAt = 0;
   private rainGain?: GainNode;
+  private hush = 0;
 
   /** Browsers only allow sound after a touch, click or key press. */
   wake() {
@@ -71,7 +72,7 @@ export class Audio {
     s.start(at);
   }
 
-  play(name: 'snap' | 'pop' | 'paint' | 'turn' | 'tap' | 'no' | 'star' | 'cheer' | 'jump' | 'boing' | 'gem' | 'throw' | 'crash' | 'splash' | 'whoosh' | 'horn' | 'boom', pitch = 1) {
+  play(name: 'snap' | 'pop' | 'paint' | 'turn' | 'tap' | 'no' | 'star' | 'cheer' | 'jump' | 'boing' | 'gem' | 'throw' | 'crash' | 'splash' | 'whoosh' | 'horn' | 'boom' | 'munch', pitch = 1) {
     if (!this.sound || !this.ctx) return;
     const t = this.ctx.currentTime + 0.005;
     const n = (f: number, d: number, len: number, v: number, ty?: OscillatorType, sl?: number) => this.note(f, t + d, len, v, ty, sl);
@@ -95,9 +96,26 @@ export class Audio {
       case 'crash': for (let i = 0; i < 9; i++) this.click(t + i * 0.035 + Math.random() * 0.03, 900 + Math.random() * 1900, 0.8, 0.05); n(120, 0, 0.25, 0.4, 'triangle', 0.5); break;
       case 'horn': for (const d of [0, 0.2]) { n(392, d, 0.15, 0.2, 'triangle'); n(494, d, 0.15, 0.2, 'triangle'); } break;
       case 'boom': n(130, 0, 0.3, 0.4, 'sine', 0.4); for (let i = 0; i < 7; i++) this.click(t + 0.05 + Math.random() * 0.4, 2200 + Math.random() * 2500, 0.3, 0.04); break;
+      case 'munch': for (let i = 0; i < 4; i++) this.click(t + i * 0.09, 1100 + (i % 2) * 500, 0.8, 0.05); break;
       case 'splash': this.click(t, 700, 1.2, 0.35); this.click(t + 0.08, 1500, 0.6, 0.25); break;
       case 'whoosh': for (let i = 0; i < 6; i++) this.click(t + i * 0.05, 1200 + i * 260, 0.6, 0.04); n(300, 0, 0.35, 0.2, 'sine', 3);
     }
+  }
+
+  /** A music tile. The background tune waits, so the child's own song is easy to hear. */
+  tune(steps: number) {
+    if (!this.sound || !this.ctx) return;
+    const t = this.ctx.currentTime + 0.005, f = 261.6 * 2 ** (steps / 12);
+    this.hush = t + 4;
+    this.note(f, t, 0.9, 0.34, 'triangle');
+    this.note(f * 2, t, 0.5, 0.12);
+    this.note(f * 4, t, 0.18, 0.05);
+  }
+  /** An animal's happy little call. */
+  pet(freq: number, slide: number) {
+    if (!this.sound || !this.ctx) return;
+    const t = this.ctx.currentTime + 0.3;
+    for (const d of [0, 0.17]) this.note(freq, t + d, 0.13, 0.22, 'triangle', slide);
   }
 
   /** A gentle tune that never repeats exactly: random steps over four warm chords. */
@@ -109,6 +127,7 @@ export class Audio {
     while (this.nextAt < c.currentTime + 0.5) {
       const chord = chords[Math.floor(this.beat / 16) % 4];
       const hz = (s: number) => 261.6 * 2 ** (s / 12);
+      if (this.nextAt < this.hush) { this.nextAt += 0.27; continue; }
       if (this.beat % 8 === 0) this.note(hz(chord[0] - 12), this.nextAt, 1.6, 0.07, 'sine');
       if (Math.random() < (this.beat % 2 ? 0.28 : 0.62)) this.note(hz(chord[Math.floor(Math.random() * 5)] + 12), this.nextAt, 0.55, 0.035, 'triangle');
       this.beat++;

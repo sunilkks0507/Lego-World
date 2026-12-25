@@ -1,3 +1,6 @@
+import { openSurprise } from '../src/core/surprise';
+import { COLORS, noteOf } from '../src/core/parts';
+import { stickerOf } from '../src/core/store';
 import { describe, expect, it } from 'vitest';
 import { World, groupPiece, singlePiece, splitFilm, type Hit } from '../src/core/grid';
 import { MODELS, sameBuild, starterTown, stepsOf } from '../src/core/models';
@@ -191,5 +194,34 @@ describe('build movie', () => {
     const w = new World();
     for (const b of MODELS[0].bricks) w.add({ ...b, s: 1 });
     expect(splitFilm([...w.bricks.values()]).film.length).toBe(MODELS[0].bricks.length);
+  });
+});
+
+describe('surprise box, music and stickers', () => {
+  it('always gives three different real pieces in three colours', () => {
+    for (let i = 0; i < 300; i++) {
+      const s = openSurprise();
+      expect(s.every((x) => PART[x.p] && COLORS[x.c])).toBe(true);
+      expect(new Set(s.map((x) => x.p)).size).toBe(3);
+      expect(new Set(s.map((x) => x.c)).size).toBe(3);
+    }
+  });
+  it('plays a higher note for each colour in turn', () => {
+    const notes = COLORS.map((_, i) => noteOf(i));
+    expect(notes.slice(0, 8)).toEqual([0, 2, 4, 5, 7, 9, 11, 12]);
+    expect(notes.every((n, i) => !i || n > notes[i - 1])).toBe(true);
+  });
+  it('gives a sticker once, and gold for building both ways', () => {
+    const s = freshSave();
+    expect(stickerOf(s, 'duck')).toBe(0);
+    s.copied.push('duck');
+    expect(stickerOf(s, 'duck')).toBe(1);
+    s.models.push('duck');
+    expect(stickerOf(s, 'duck')).toBe(2);
+  });
+  it('gives older saves an animal friend', () => {
+    const old = JSON.parse(JSON.stringify(freshSave()));
+    delete old.pet;
+    expect(parseSave(JSON.stringify(old)).pet).toBe('pup');
   });
 });

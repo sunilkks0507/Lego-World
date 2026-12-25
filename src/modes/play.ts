@@ -1,10 +1,11 @@
 import * as THREE from 'three';
-import { PART } from '../core/parts';
+import { PART, noteOf } from '../core/parts';
 import { SIZE, World, type Brick } from '../core/grid';
 import { COLOR3, basePoint, matrixOf } from '../render/bricks';
 import { THEMES } from '../render/stage';
 import type { Game } from '../game';
 import { Drive } from './drive';
+import { Friend } from './friend';
 
 const RADIUS = 0.36, TALL = 1.35, SPEED = 6.2;
 export const GEMS = 8;
@@ -30,13 +31,17 @@ export class PlayMode {
   private balls: Ball[] = [];
   private tumbling = new Map<number, Tumble>();
   private returning = 0;
+  private ride = new THREE.Vector3();
   private gemGeo = new THREE.OctahedronGeometry(0.42);
   private gemMat = new THREE.MeshStandardMaterial({ color: '#ffcb1f', emissive: '#ff9d00', emissiveIntensity: 0.55, roughness: 0.2 });
   private ballGeo = new THREE.SphereGeometry(0.34, 18, 14);
 
   drive: Drive;
+  friend: Friend;
+  /** The piece Nub stood on last, so a music tile plays once for each step. */
+  private step = 0;
 
-  constructor(private g: Game) { this.drive = new Drive(g); }
+  constructor(private g: Game) { this.drive = new Drive(g); this.friend = new Friend(g); }
 
   enter() {
     this.world = this.g.world.clone();
@@ -57,6 +62,8 @@ export class PlayMode {
     rig.dist = 10.5; rig.pitch = 0.4;
     rig.target.copy(this.pos).y += 1.4;
     this.facing = rig.yaw + Math.PI;
+    this.step = 0;
+    this.friend.enter(this.pos, this.facing);
   }
 
   exit() {
@@ -64,6 +71,7 @@ export class PlayMode {
     this.g.nub.group.rotation.set(0, 0, 0);
     this.g.nub.group.scale.setScalar(1);
     this.snapBack(true);
+    this.friend.exit();
     for (const x of this.gems) this.g.stage.scene.remove(x.o);
     for (const b of this.balls) this.g.stage.scene.remove(b.mesh);
     this.gems = [];
@@ -194,6 +202,8 @@ export class PlayMode {
       this.g.audio.play('jump');
     }
   }
+
+  feed() { if (!this.drive.on) this.friend.feed(this.pos); }
 
   throwBall() {
     if (this.drive.on) return;
@@ -340,6 +350,7 @@ export class PlayMode {
     if (k === ' ') { this.jumpHeld = this.drive.up = down; if (down && !e.repeat) this.jump(); return true; }
     if (down && !e.repeat && (k === 'f' || k === 'enter')) { this.throwBall(); return true; }
     if (down && !e.repeat && k === 'e') { this.hop(); return true; }
+    if (down && !e.repeat && k === 'g') { this.feed(); return true; }
     if (down && k === 'r') { this.snapBack(); return true; }
     if (!'wasd'.includes(k) && !k.startsWith('arrow')) return false;
     if (down) this.keys.add(k); else this.keys.delete(k);
@@ -375,6 +386,7 @@ export class PlayMode {
       this.drive.scan(this.world, p, dt);
     }
     const eye = this.drive.on ? this.drive.pos : p;
+    this.friend.update(dt, p, this.facing, this.drive.on ? this.drive.petAt(this.ride, this.g.save.nub.hat ? 0.5 : 0) : undefined);
 
     for (const gem of [...this.gems]) {
       gem.o.rotation.y = t * 2.4;
@@ -428,6 +440,12 @@ export class PlayMode {
       this.vel.y = 0;
       this.late = 0.12;
       const under = this.world.brickAt(Math.floor(p.x), Math.round(p.y * 2) - 1, Math.floor(p.z));
+      const stepped = (under?.id ?? 0) !== this.step || (wasAir && fall < -2);
+      this.step = under?.id ?? 0;
+      if (stepped && under && PART[under.p].feel === 'music') {
+        this.g.audio.tune(noteOf(under.c));
+        this.g.bits.burst(p, [COLOR3[under.c], COLOR3[10]], 7, 3);
+      }
       if (under && PART[under.p].feel === 'bounce') {
         this.vel.y = Math.sqrt(2 * gravity * (gravity < 15 ? 9 : 6));
         this.ground = false;

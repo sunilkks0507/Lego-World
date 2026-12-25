@@ -11,7 +11,7 @@ export interface Part {
   /** Which cells of the w × h × d box the piece fills. Everything, if left out. */
   mask?: (x: number, y: number, z: number) => boolean;
   /** How the piece behaves when Nub walks into it or lands on it. */
-  feel?: 'pass' | 'bounce';
+  feel?: 'pass' | 'bounce' | 'music';
   /** Holds on sideways as well as above and below, like a wheel on the side of a car. */
   clip?: boolean;
 }
@@ -123,6 +123,8 @@ export const PARTS: Part[] = [
   p('rock', 'Rock', 'nature', 2, 2, 2),
 
   // Faces, friends and surprises
+  p('music', 'Music tile', 'fun', 2, 2, 1, { feel: 'music' }),
+  p('music4', 'Long music tile', 'fun', 4, 2, 1, { feel: 'music' }),
   p('eye', 'Eye', 'fun', 1, 1, 2),
   p('smile', 'Smile', 'fun', 2, 1, 2),
   p('friend', 'Little friend', 'fun', 1, 1, 3),
@@ -157,3 +159,6 @@ export const C = {
   tomato: 0, tangerine: 1, sunflower: 2, lime: 3, leaf: 4, teal: 5, sky: 6,
   navy: 7, violet: 8, pink: 9, white: 10, grey: 11, brown: 12, black: 13,
 } as const;
+
+/** The note each colour plays on a music tile, in steps above middle C: do, re, mi and on up the scale. */
+export const noteOf = (color: number): number => [0, 2, 4, 5, 7, 9, 11][color % 7] + 12 * Math.floor(color / 7);

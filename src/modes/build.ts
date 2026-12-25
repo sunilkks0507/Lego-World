@@ -1,9 +1,10 @@
 import * as THREE from 'three';
-import { COLORS, PART } from '../core/parts';
+import { COLORS, PART, noteOf } from '../core/parts';
 import { MAX_BRICKS, SIZE, TOP, groupPiece, singlePiece, type Brick, type Hit, type Loose, type Piece } from '../core/grid';
 import { IDEAS } from '../core/ideas';
 import { MODEL } from '../core/models';
 import { basePoint, COLOR3, looseMeshes } from '../render/bricks';
+import type { Rig } from '../render/rig';
 import type { Game } from '../game';
 
 export type Tool = 'build' | 'move' | 'paint' | 'erase';
@@ -27,7 +28,11 @@ export class BuildMode {
   private pointer: { x: number; y: number } | null = null;
   private cursor: { x: number; z: number } | null = null;
 
-  constructor(private g: Game) {
+  /** Told after every change, so a tray can keep up. */
+  onChange?: () => void;
+
+  /** `eye` is whose camera is used: the game's own, or one half of "Build together". */
+  constructor(private g: Game, private eye: { castAt(x: number, y: number): Hit | null; rig: Rig } = g) {
     this.frame.visible = this.ghost.visible = false;
     g.stage.scene.add(this.ghost, this.frame);
   }
@@ -60,11 +65,15 @@ export class BuildMode {
 
   pick(held: string) { this.held = held; this.tool = 'build'; this.refresh(); }
   setTool(t: Tool) { this.tool = t; this.refresh(); }
-  setColor(c: number) { this.color = c; this.refresh(); }
+  setColor(c: number) {
+    this.color = c;
+    if (PART[this.held]?.feel === 'music') this.g.audio.tune(noteOf(c));
+    this.refresh();
+  }
   rotate() { this.turn = (this.turn + 1) & 3; this.g.audio.play('turn'); this.refresh(); }
 
   private hit(): Hit | null {
-    if (this.pointer) return this.g.castAt(this.pointer.x, this.pointer.y);
+    if (this.pointer) return this.eye.castAt(this.pointer.x, this.pointer.y);
     if (this.cursor) return this.g.world.cast(this.cursor.x + 0.5, TOP, this.cursor.z + 0.5, 0, -1, 0);
     return null;
   }
@@ -125,6 +134,7 @@ export class BuildMode {
       const whole = this.held.startsWith('m:');
       const add = piece.items.map((b) => ({ ...b, x: b.x + at.x, y: b.y + at.y, z: b.z + at.z, ...(whole ? { s: 1 as const } : {}) }));
       this.commit(add, []);
+      if (!whole && PART[add[0].p].feel === 'music') audio.tune(noteOf(add[0].c));
       audio.play(whole ? 'whoosh' : 'snap', 1.25 - Math.min(0.5, PART[add[0].p].w * PART[add[0].p].d * 0.04));
       return;
     }
@@ -140,6 +150,7 @@ export class BuildMode {
       this.commit([{ ...b, c: this.color }], [b]);
       this.g.bits.burst(mid, [COLOR3[this.color]], 6, 3);
       audio.play('paint');
+      if (PART[b.p].feel === 'music') audio.tune(noteOf(this.color));
     } else {
       this.commit([], [b]);
       this.held = b.p; this.color = b.c; this.turn = b.r;
@@ -163,13 +174,15 @@ export class BuildMode {
     this.g.view.add(brick, snap);
     return brick;
   }
+  private free(b: Brick) { return !this.g.world.bricks.has(b.id) && this.g.world.fits(b); }
   private take(id: number) { this.g.world.remove(id); this.g.view.remove(id); }
 
   undo() {
     const c = this.undoList.pop();
     if (!c) return;
+    // In "Build together" the other child may have moved things since, so only undo what still fits.
     for (const b of c.add) this.take(b.id);
-    for (const b of c.del) this.put(b);
+    for (const b of c.del) if (this.free(b)) this.put(b);
     this.redoList.push(c);
     this.g.audio.play('pop');
     this.changed();
@@ -179,7 +192,7 @@ export class BuildMode {
     const c = this.redoList.pop();
     if (!c) return;
     for (const b of c.del) this.take(b.id);
-    for (const b of c.add) this.put(b, true);
+    for (const b of c.add) if (this.free(b)) this.put(b, true);
     this.undoList.push(c);
     this.g.audio.play('snap');
     this.changed();
@@ -194,6 +207,7 @@ export class BuildMode {
     this.g.saveSoon();
     this.checkIdeas();
     this.g.ui.buildState();
+    this.onChange?.();
     // Free builds stay free of tips and goals.
     if (this.g.world.bricks.size && !this.g.isFree) this.g.learn('look');
   }
@@ -221,14 +235,14 @@ export class BuildMode {
     if (arrows[k]) {
       // Arrow keys follow the screen, whichever way the camera is turned.
       const [ax, az] = arrows[k];
-      const q = Math.round(this.g.rig.yaw / (Math.PI / 2));
+      const q = Math.round(this.eye.rig.yaw / (Math.PI / 2));
       const c = Math.round(Math.cos((q * Math.PI) / 2)), s = Math.round(Math.sin((q * Math.PI) / 2));
-      const from = this.cursor ?? { x: Math.round(this.g.rig.target.x), z: Math.round(this.g.rig.target.z) };
+      const from = this.cursor ?? { x: Math.round(this.eye.rig.target.x), z: Math.round(this.eye.rig.target.z) };
       const lim = (v: number) => Math.min(SIZE - 1, Math.max(0, v));
       this.pointer = null;
       this.cursor = { x: lim(from.x + ax * c + az * s), z: lim(from.z - ax * s + az * c) };
-      this.g.rig.target.x += (this.cursor.x - this.g.rig.target.x) * 0.35;
-      this.g.rig.target.z += (this.cursor.z - this.g.rig.target.z) * 0.35;
+      this.eye.rig.target.x += (this.cursor.x - this.eye.rig.target.x) * 0.35;
+      this.eye.rig.target.z += (this.cursor.z - this.eye.rig.target.z) * 0.35;
       this.refresh();
       return true;
     }
