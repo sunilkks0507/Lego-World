@@ -2,9 +2,10 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { SIZE, footprint, type Loose } from '../core/grid';
 import { PART } from '../core/parts';
-import type { ThemeId } from '../core/store';
+import type { ThemeId, WeatherId } from '../core/store';
 import { looseMeshes } from './bricks';
 import { softBox, stud } from './geometry';
+import { Weather } from './weather';
 
 interface Theme {
   name: string;
@@ -33,6 +34,7 @@ export class Stage {
   camera = new THREE.PerspectiveCamera(42, 1, 0.3, 900);
   theme: ThemeId = 'meadow';
   night = false;
+  weather = new Weather();
   private sun = new THREE.DirectionalLight('#fff4dc', 2.5);
   private sky: THREE.ShaderMaterial;
   private sea: THREE.ShaderMaterial;
@@ -162,13 +164,14 @@ export class Stage {
     g2.fillRect(0, 0, 64, 64);
     this.halos = points(120, 7, '#ffffff', new THREE.CanvasTexture(glow));
     this.halos.frustumCulled = this.stars.frustumCulled = false;
-    this.scene.add(this.stars, this.halos);
+    this.scene.add(this.stars, this.halos, this.weather.group);
 
     this.setTheme('meadow', false);
     this.resize();
   }
 
-  setTheme(id: ThemeId, night: boolean) {
+  setTheme(id: ThemeId, night: boolean, weather: WeatherId = 'clear') {
+    this.weather.set(weather);
     this.theme = id;
     this.night = night;
     const t = THEMES[id];
@@ -189,6 +192,14 @@ export class Stage {
     this.hemi.groundColor.set(night ? '#2c2f66' : t.ground);
     this.hemi.intensity = night ? 0.85 : 0.85;
     this.scene.environmentIntensity = night ? 0.16 : 0.34;
+    if (weather === 'rain' || weather === 'snow') {
+      // Cloud over, and let snow settle on the ground.
+      const cloud = new THREE.Color(night ? '#20264f' : weather === 'rain' ? '#8fa3b8' : '#dfe8f4');
+      for (const c of [this.sky.uniforms.top.value, this.sky.uniforms.low.value]) c.lerp(cloud, 0.6);
+      this.sea.uniforms.far.value.copy(this.sky.uniforms.low.value);
+      this.sun.intensity *= weather === 'rain' ? 0.62 : 0.85;
+      if (weather === 'snow') for (const m of [this.ground, this.dots]) m.color.lerp(new THREE.Color('#ffffff'), 0.78);
+    }
     this.stars.visible = dark;
     this.halos.visible = dark;
     this.clouds.visible = id !== 'moon';

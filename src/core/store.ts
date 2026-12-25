@@ -3,6 +3,7 @@ import { PART, COLORS } from './parts';
 import { starterTown } from './models';
 
 export type ThemeId = 'meadow' | 'beach' | 'snow' | 'moon';
+export type WeatherId = 'clear' | 'rain' | 'snow' | 'rainbow';
 /** Stored as [part, x, y, z, turn, colour, from a model]. */
 export type Row = [string, number, number, number, number, number, 0 | 1];
 
@@ -10,6 +11,7 @@ export interface SavedWorld {
   id: string;
   theme: ThemeId;
   night: boolean;
+  weather?: WeatherId;
   /** A free build: an empty platform with no goals, tips or stars. */
   free?: true;
   bricks: Row[];

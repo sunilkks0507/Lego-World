@@ -4,6 +4,7 @@ import { SIZE, World, type Brick } from '../core/grid';
 import { COLOR3, basePoint, matrixOf } from '../render/bricks';
 import { THEMES } from '../render/stage';
 import type { Game } from '../game';
+import { Drive } from './drive';
 
 const RADIUS = 0.36, TALL = 1.35, SPEED = 6.2;
 export const GEMS = 8;
@@ -33,14 +34,20 @@ export class PlayMode {
   private gemMat = new THREE.MeshStandardMaterial({ color: '#ffcb1f', emissive: '#ff9d00', emissiveIntensity: 0.55, roughness: 0.2 });
   private ballGeo = new THREE.SphereGeometry(0.34, 18, 14);
 
-  constructor(private g: Game) {}
+  drive: Drive;
+
+  constructor(private g: Game) { this.drive = new Drive(g); }
 
   enter() {
     this.world = this.g.world.clone();
     this.keys.clear();
     this.stick = { x: 0, y: 0 };
     this.vel.set(0, 0, 0);
-    this.pos.copy(this.spawn());
+    this.drive.on = false;
+    this.drive.near = null;
+    this.drive.moved.clear();
+    this.g.nub.group.scale.setScalar(1);
+    this.pos.copy(this.spawn(this.g.rig.target));
     this.safe.copy(this.pos);
     this.g.nub.group.visible = true;
     this.g.nub.dress(this.g.save.nub.color, this.g.save.nub.hat);
@@ -53,6 +60,9 @@ export class PlayMode {
   }
 
   exit() {
+    this.drive.on = false;
+    this.g.nub.group.rotation.set(0, 0, 0);
+    this.g.nub.group.scale.setScalar(1);
     this.snapBack(true);
     for (const x of this.gems) this.g.stage.scene.remove(x.o);
     for (const b of this.balls) this.g.stage.scene.remove(b.mesh);
@@ -71,8 +81,7 @@ export class PlayMode {
     return !this.solid(x, y, z) && !this.solid(x, y + 1, z) && !this.solid(x, y + 2, z);
   }
 
-  private spawn(): THREE.Vector3 {
-    const t = this.g.rig.target;
+  private spawn(t: THREE.Vector3): THREE.Vector3 {
     const cx = Math.round(Math.min(SIZE - 3, Math.max(2, t.x))), cz = Math.round(Math.min(SIZE - 3, Math.max(2, t.z)));
     // The nearest open patch of grass.
     for (let r = 0; r < SIZE; r++)
@@ -156,7 +165,27 @@ export class PlayMode {
     p[axis] = was;
   }
 
+  /** Get into the nearest build that can move, or out of the one being driven. */
+  hop() {
+    const d = this.drive;
+    if (d.on) {
+      if (!d.park(this.world)) this.snapBack(true);
+      this.pos.copy(this.spawn(d.pos));
+      this.vel.set(0, 0, 0);
+      this.g.nub.group.scale.setScalar(1);
+      this.g.rig.dist = 10.5;
+      this.g.audio.play('jump');
+    } else if (d.near && !this.returning) {
+      d.start(this.world);
+      this.g.nub.group.scale.setScalar(0.8);
+      this.g.rig.dist = 9 + d.size * 1.25;
+    } else return;
+    document.querySelector('.bubble')?.remove();
+    this.g.ui.play();
+  }
+
   jump() {
+    if (this.drive.on) { if (this.drive.v.kind !== 'plane') this.g.audio.play('horn'); return; }
     if (this.late > 0) {
       const g = THEMES[this.g.stage.theme].gravity;
       this.vel.y = Math.sqrt(2 * g * (g < 15 ? 3.6 : 2.3));
@@ -167,6 +196,7 @@ export class PlayMode {
   }
 
   throwBall() {
+    if (this.drive.on) return;
     if (this.balls.length >= 5) { this.g.stage.scene.remove(this.balls[0].mesh); this.balls.shift(); }
     const c = [0, 2, 6, 9][Math.floor(Math.random() * 4)];
     const mesh = new THREE.Mesh(this.ballGeo, new THREE.MeshStandardMaterial({ color: COLOR3[c], roughness: 0.3 }));
@@ -211,13 +241,27 @@ export class PlayMode {
   }
   get broken() { return this.tumbling.size > 0 && !this.returning; }
 
-  /** Everything flies home, because in Snapton nothing stays broken. */
+  /** Everything flies home, because in Snapton nothing stays broken. Builds that were driven away come back too. */
   snapBack(now = false) {
-    if (!this.tumbling.size) return;
+    if (!this.tumbling.size && !this.drive.moved.size) return;
+    if (this.drive.on && !now) this.hop();
+    // Parked builds join in from wherever they stand.
+    for (const id of this.drive.moved) {
+      const b = this.world.bricks.get(id);
+      if (!b || this.tumbling.has(id)) continue;
+      const h = PART[b.p].h / 2, pos = basePoint(b);
+      pos.y += h / 2;
+      this.tumbling.set(id, { b, h, pos, vel: new THREE.Vector3(), rot: new THREE.Euler(0, (b.r * Math.PI) / 2, 0), spin: new THREE.Vector3(), rest: true });
+    }
+    for (const t of this.tumbling.values()) t.b = this.g.world.bricks.get(t.b.id) ?? t.b;
     if (now) {
-      for (const t of this.tumbling.values()) this.g.view.pose(t.b.id, matrixOf(t.b));
+      for (const id of new Set([...this.tumbling.keys(), ...this.drive.moved])) {
+        const b = this.g.world.bricks.get(id);
+        if (b) this.g.view.pose(id, matrixOf(b));
+      }
       this.world = this.g.world.clone();
       this.tumbling.clear();
+      this.drive.moved.clear();
       this.returning = 0;
       return;
     }
@@ -293,14 +337,15 @@ export class PlayMode {
 
   key(e: KeyboardEvent, down: boolean): boolean {
     const k = e.key.toLowerCase();
-    if (k === ' ') { this.jumpHeld = down; if (down && !e.repeat) this.jump(); return true; }
+    if (k === ' ') { this.jumpHeld = this.drive.up = down; if (down && !e.repeat) this.jump(); return true; }
     if (down && !e.repeat && (k === 'f' || k === 'enter')) { this.throwBall(); return true; }
+    if (down && !e.repeat && k === 'e') { this.hop(); return true; }
     if (down && k === 'r') { this.snapBack(); return true; }
     if (!'wasd'.includes(k) && !k.startsWith('arrow')) return false;
     if (down) this.keys.add(k); else this.keys.delete(k);
     return true;
   }
-  release() { this.keys.clear(); this.jumpHeld = false; this.stick = { x: 0, y: 0 }; }
+  release() { this.keys.clear(); this.jumpHeld = this.drive.up = false; this.stick = { x: 0, y: 0 }; }
 
   update(t: number, dt: number) {
     const has = (...k: string[]) => (k.some((x) => this.keys.has(x)) ? 1 : 0);
@@ -310,12 +355,55 @@ export class PlayMode {
     if (len > 1) { mx /= len; mz /= len; }
     const rig = this.g.rig, gravity = THEMES[this.g.stage.theme].gravity;
     const s = Math.sin(rig.yaw), c = Math.cos(rig.yaw);
-    const wx = (mx * c + mz * s) * SPEED, wz = (-mx * s + mz * c) * SPEED;
+    const px = mx * c + mz * s, pz = -mx * s + mz * c, p = this.pos, nub = this.g.nub;
+    let reach = 0.95;
+    if (this.drive.on) {
+      const d = this.drive;
+      d.update(this.world, px, pz, dt);
+      d.seatAt(p);
+      this.facing = d.heading;
+      nub.group.position.copy(p);
+      nub.group.rotation.y = this.facing;
+      nub.animate(dt, 0, false);
+      // Swing round behind, so forward always means away from the player.
+      if (len > 0.2) rig.yaw += Math.atan2(Math.sin(this.facing + Math.PI - rig.yaw), Math.cos(this.facing + Math.PI - rig.yaw)) * Math.min(1, dt * 1.5);
+      reach = 0.8 + d.size / 2;
+    } else {
+      this.walk(px * SPEED, pz * SPEED, dt, gravity);
+      // Turning sideways slowly brings the camera round, so a child can play with one thumb.
+      if (len > 0.2) rig.yaw -= mx * dt * 0.9;
+      this.drive.scan(this.world, p, dt);
+    }
+    const eye = this.drive.on ? this.drive.pos : p;
+
+    for (const gem of [...this.gems]) {
+      gem.o.rotation.y = t * 2.4;
+      gem.o.position.y = gem.at.y + Math.sin(t * 3 + gem.at.x) * 0.12;
+      if (Math.hypot(gem.at.x - eye.x, gem.at.z - eye.z) < reach && Math.abs(gem.at.y - eye.y - 0.6) < reach + 0.25) {
+        this.g.stage.scene.remove(gem.o);
+        this.gems.splice(this.gems.indexOf(gem), 1);
+        this.found++;
+        this.g.audio.play('gem', 1 + this.found * 0.06);
+        this.g.bits.burst(gem.at, [COLOR3[2], COLOR3[10]], 14, 5);
+        this.g.ui.play();
+        if (!this.gems.length) {
+          this.g.save.gems++;
+          this.g.saveSoon();
+          this.g.celebrate(p);
+          this.g.ui.starFly('You found all the gems!');
+          setTimeout(() => { if (this.g.mode === 'play') this.scatter(); }, 3500);
+        }
+      }
+    }
+    this.moveBalls(dt, gravity);
+    if (this.tumbling.size) this.moveTumbling(dt, gravity);
+    rig.target.copy(eye).y += 1.3;
+  }
+
+  private walk(wx: number, wz: number, dt: number, gravity: number) {
     const ease = 1 - Math.exp(-dt * (this.ground ? 14 : 6));
     this.vel.x += (wx - this.vel.x) * ease;
     this.vel.z += (wz - this.vel.z) * ease;
-    // Turning sideways slowly brings the camera round, so a child can play with one thumb.
-    if (len > 0.2) rig.yaw -= mx * dt * 0.9;
 
     this.slide('x', this.vel.x * dt);
     this.slide('z', this.vel.z * dt);
@@ -366,33 +454,10 @@ export class PlayMode {
       turn = Math.atan2(Math.sin(turn), Math.cos(turn));
       this.facing += turn * (1 - Math.exp(-dt * 12));
     }
-    const nub = this.g.nub;
+    const { nub } = this.g;
     nub.group.position.copy(p);
     nub.group.rotation.y = this.facing;
     nub.animate(dt, speed, !this.ground);
-
-    for (const gem of [...this.gems]) {
-      gem.o.rotation.y = t * 2.4;
-      gem.o.position.y = gem.at.y + Math.sin(t * 3 + gem.at.x) * 0.12;
-      if (Math.hypot(gem.at.x - p.x, gem.at.z - p.z) < 0.95 && Math.abs(gem.at.y - p.y - 0.6) < 1.2) {
-        this.g.stage.scene.remove(gem.o);
-        this.gems.splice(this.gems.indexOf(gem), 1);
-        this.found++;
-        this.g.audio.play('gem', 1 + this.found * 0.06);
-        this.g.bits.burst(gem.at, [COLOR3[2], COLOR3[10]], 14, 5);
-        this.g.ui.play();
-        if (!this.gems.length) {
-          this.g.save.gems++;
-          this.g.saveSoon();
-          this.g.celebrate(p);
-          this.g.ui.starFly('You found all the gems!');
-          setTimeout(() => { if (this.g.mode === 'play') this.scatter(); }, 3500);
-        }
-      }
-    }
-    this.moveBalls(dt, gravity);
-    if (this.tumbling.size) this.moveTumbling(dt, gravity);
-    rig.target.copy(p).y += 1.3;
   }
 
   /** Bring the camera closer when a wall is in the way. */

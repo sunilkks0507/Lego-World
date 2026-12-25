@@ -76,7 +76,7 @@ export class UI {
   }
 
   trayHeight(): number {
-    return this.el.tray?.isConnected && !this.g.copy.looking ? this.el.tray.offsetHeight : 0;
+    return this.el.tray?.isConnected && !this.g.copy.looking && !this.g.movie.on ? this.el.tray.offsetHeight : 0;
   }
 
   show(mode: Mode) {
@@ -136,7 +136,6 @@ export class UI {
   private buildScreen() {
     const { g } = this, b = g.build;
     this.el.idea = h('button', { type: 'button', class: 'idea', click: () => { g.audio.play('tap'); this.ideasDialog(); } });
-    this.el.night = button(ICON.moon, 'Night', () => { g.toggleNight(); this.buildState(); }, 'sq', false);
     const copy = g.mode === 'copy';
     const clear = button(ICON.sweep, 'Clear the platform', () => {
       if (!g.world.bricks.size) return g.audio.play('no');
@@ -144,7 +143,8 @@ export class UI {
     }, 'sq', false);
     const top = h('header', { class: 'top' },
       this.back(), ...(copy || g.isFree ? [clear] : [this.el.idea]), h('i', { class: 'gap' }),
-      ...(copy ? [] : [this.el.night]),
+      ...(copy ? [] : [this.skyButton()]),
+      button(ICON.movie, 'Build movie', () => this.movie(), 'sq film', false),
       button(ICON.camera, 'Take a picture', () => this.photo(), 'sq', false),
       copy ? button(ICON.check, 'Finished', () => g.copy.finish(), 'go')
         : button(ICON.play, 'Explore', () => { g.audio.play('tap'); g.go('play'); }, 'go'),
@@ -169,6 +169,54 @@ export class UI {
     if (copy) this.root.append(...this.modelCard());
     this.build(true);
     this.buildState();
+  }
+
+  /** One button that opens a row of big weather buttons. */
+  private skyButton(): HTMLElement {
+    const { g } = this;
+    const now = () => (g.current.weather === 'rain' ? ICON.rain : g.current.weather === 'snow' ? ICON.snow : g.current.weather === 'rainbow' ? ICON.rainbow : g.current.night ? ICON.moon : ICON.sun);
+    const b = button(now(), 'Weather', () => {
+      g.audio.play('tap');
+      if (this.el.sky?.isConnected) { this.el.sky.remove(); return; }
+      document.querySelector('.bubble')?.remove();
+      const pick = (icon: string, label: string, on: () => boolean, fn: () => void) => {
+        const e = button(icon, label, () => { fn(); b.innerHTML = now(); mark(); }, 'tool');
+        e.dataset.on = '';
+        marks.push(() => e.setAttribute('aria-pressed', String(on())));
+        return e;
+      };
+      const marks: (() => void)[] = [], mark = () => marks.forEach((m) => m());
+      const is = (w: string) => () => (g.current.weather ?? 'clear') === w;
+      this.el.sky = h('div', { class: 'sky', role: 'group', 'aria-label': 'Weather' },
+        pick(ICON.sun, 'Clear', is('clear'), () => g.setWeather('clear')),
+        pick(ICON.rain, 'Rain', is('rain'), () => g.setWeather('rain')),
+        pick(ICON.snow, 'Snow', is('snow'), () => g.setWeather('snow')),
+        pick(ICON.rainbow, 'Rainbow', is('rainbow'), () => g.setWeather('rainbow')),
+        pick(ICON.boom, 'Fireworks', () => false, () => g.fireworks()),
+        // It is always night on the moon.
+        ...(g.current.theme === 'moon' ? [] : [pick(ICON.moon, 'Night', () => g.current.night, () => g.toggleNight())]));
+      mark();
+      this.root.append(this.el.sky);
+    }, 'sq', false);
+    return b;
+  }
+
+  private movie() {
+    if (!this.g.movie.start()) { this.g.audio.play('no'); this.g.hint('Snap some pieces on first!'); }
+  }
+  /** While a build movie plays, only its own buttons are on screen. */
+  film(on: boolean) {
+    const { g } = this;
+    document.querySelectorAll('dialog').forEach((d) => d.remove());
+    document.querySelector('.bubble')?.remove();
+    this.el.sky?.remove();
+    this.el.film?.remove();
+    this.root.classList.toggle('filming', on);
+    if (!on) return;
+    this.el.film = h('div', { class: 'reel' },
+      ...(g.movie.ended ? [button(ICON.turn, 'Again', () => g.movie.start(), 'mid')] : []),
+      button(ICON.brick, 'Back to building', () => { g.audio.play('tap'); g.movie.stop(); }, 'mid main'));
+    this.root.append(this.el.film);
   }
 
   /** The little finished model in the corner, and the controls for seeing it up close. */
@@ -240,9 +288,6 @@ export class UI {
     const { g } = this;
     (this.el.undo as HTMLButtonElement).disabled = !g.build.canUndo;
     (this.el.redo as HTMLButtonElement).disabled = !g.build.canRedo;
-    this.el.night.innerHTML = g.current.night ? ICON.sun : ICON.moon;
-    this.el.night.setAttribute('aria-label', g.current.night ? 'Day' : 'Night');
-    this.el.night.hidden = g.current.theme === 'moon';
     const next = IDEAS.find((i) => !g.save.ideas.includes(i.id));
     this.el.idea.replaceChildren(h('i', { html: ICON.bulb }));
     if (next) {
@@ -333,17 +378,21 @@ export class UI {
     stick.addEventListener('pointerdown', (e) => { id = e.pointerId; stick.setPointerCapture(id); at(e); });
     stick.addEventListener('pointermove', (e) => { if (e.pointerId === id) at(e); });
     for (const n of ['pointerup', 'pointercancel']) stick.addEventListener(n, () => { id = -1; p.stick = { x: 0, y: 0 }; knob.style.transform = ''; });
-    const act = (icon: string, label: string, cls: string, fn: () => void) => {
+    const act = (icon: string, label: string, cls: string, fn: () => void, up?: () => void) => {
       const e = button(icon, label, () => {}, cls);
       // Act on press, not release, so jumping feels instant.
       e.addEventListener('pointerdown', (ev) => { ev.preventDefault(); fn(); });
+      if (up) for (const n of ['pointerup', 'pointercancel', 'pointerleave']) e.addEventListener(n, up);
       e.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') fn(); });
       return e;
     };
+    this.el.hop = button(ICON.drive, 'Hop in', () => p.hop(), 'act hop');
+    this.el.throw = act(ICON.ball, 'Throw', 'act throw', () => p.throwBall());
+    this.el.jump = act(ICON.jump, 'Jump', 'act jump', () => { p.drive.up = true; p.jump(); }, () => { p.drive.up = false; });
     this.root.append(
-      h('header', { class: 'top' }, this.back(), this.el.gems, h('i', { class: 'gap' }), button(ICON.brick, 'Build', () => { g.audio.play('tap'); g.go('build'); }, 'go')),
+      h('header', { class: 'top' }, this.back(), this.el.gems, h('i', { class: 'gap' }), this.skyButton(), button(ICON.brick, 'Build', () => { g.audio.play('tap'); g.go('build'); }, 'go')),
       this.el.fix, stick,
-      h('div', { class: 'acts' }, act(ICON.ball, 'Throw', 'act throw', () => p.throwBall()), act(ICON.jump, 'Jump', 'act jump', () => p.jump())),
+      h('div', { class: 'acts' }, this.el.hop, this.el.throw, this.el.jump),
     );
     this.play();
   }
@@ -352,7 +401,21 @@ export class UI {
     const p = this.g.play;
     this.el.gems.innerHTML = `${ICON.gem}<b>${p.found}/${p.total}</b>`;
     this.el.gems.setAttribute('aria-label', `${p.found} of ${p.total} gems found`);
-    this.el.fix.hidden = !p.broken;
+    this.el.fix.hidden = !p.broken || p.drive.on;
+    // The same buttons change their job while driving.
+    const d = p.drive, label = (e: HTMLElement, icon: string, text: string) => {
+      if (e.title === text) return;
+      e.title = text;
+      e.setAttribute('aria-label', text);
+      e.innerHTML = icon;
+      e.append(h('span', {}, text));
+    };
+    this.el.hop.hidden = !d.on && !d.near;
+    label(this.el.hop, d.on ? ICON.jump : ICON.drive, d.on ? 'Hop out' : 'Hop in');
+    this.el.throw.hidden = d.on;
+    this.el.hop.parentElement?.classList.toggle('two', d.on);
+    const plane = d.on && d.v.kind === 'plane';
+    label(this.el.jump, d.on && !plane ? ICON.horn : ICON.jump, plane ? 'Fly up' : d.on ? 'Beep' : 'Jump');
   }
 
   // ---------- Messages ----------
@@ -488,7 +551,7 @@ export class UI {
     this.dialog('Settings', 'set', row(ICON.sound, 'Sounds', 'sound'), row(ICON.music, 'Music', 'music'), row(ICON.talk, 'Read tips aloud', 'voice'),
       h('details', {}, h('summary', {}, 'For grown-ups'),
         h('p', {}, 'Snapton has no adverts, no chat, no accounts and nothing to buy. Worlds are saved in this browser on this device only, so clearing the browser’s data deletes them.'),
-        h('p', {}, 'On a computer: arrow keys move the piece and Enter places it. R turns, C changes colour, B builds, M moves, P paints, X removes, Q and E look around, and Ctrl+Z undoes.')));
+        h('p', {}, 'On a computer: arrow keys move the piece and Enter places it. R turns, C changes colour, B builds, M moves, P paints, X removes, Q and E look around, and Ctrl+Z undoes. When exploring, E hops in and out of anything that can move, and holding Space flies up.')));
   }
 
   private photo() {
@@ -503,6 +566,7 @@ export class UI {
     g.stage.inset(this.trayHeight());
     const url = c.toDataURL('image/jpeg', 0.92);
     this.dialog('Your picture', 'photo', h('img', { src: url, alt: 'A picture of your world' }),
-      ...(CAN_DOWNLOAD ? [h('div', { class: 'row' }, h('a', { class: 'mid main', href: url, download: 'my-snapton-world.jpg' }, 'Save picture'))] : []));
+      h('div', { class: 'row' }, button(ICON.movie, 'Play the movie', () => this.movie(), 'mid'),
+        ...(CAN_DOWNLOAD ? [h('a', { class: 'mid main', href: url, download: 'my-snapton-world.jpg' }, 'Save picture')] : [])));
   }
 }

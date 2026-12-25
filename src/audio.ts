@@ -7,6 +7,7 @@ export class Audio {
   private timer = 0;
   private beat = 0;
   private nextAt = 0;
+  private rainGain?: GainNode;
 
   /** Browsers only allow sound after a touch, click or key press. */
   wake() {
@@ -23,6 +24,24 @@ export class Audio {
   pause(hidden: boolean) {
     if (!this.ctx) return;
     if (hidden) void this.ctx.suspend(); else void this.ctx.resume();
+  }
+
+  /** A soft patter that goes on while it rains. */
+  rain(on: boolean) {
+    if (!this.ctx) return;
+    if (!this.rainGain) {
+      if (!on) return;
+      const c = this.ctx, buf = c.createBuffer(1, c.sampleRate * 2, c.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (Math.random() < 0.02 ? 1 : 0.25);
+      const s = c.createBufferSource(), f = c.createBiquadFilter();
+      s.buffer = buf; s.loop = true;
+      f.type = 'lowpass'; f.frequency.value = 2600;
+      this.rainGain = c.createGain();
+      this.rainGain.gain.value = 0;
+      s.connect(f).connect(this.rainGain).connect(this.out);
+      s.start();
+    }
+    this.rainGain.gain.setTargetAtTime(on && this.sound ? 0.09 : 0, this.ctx.currentTime, 0.4);
   }
 
   private note(freq: number, at: number, len: number, vol: number, type: OscillatorType = 'sine', slide = 1) {
@@ -52,7 +71,7 @@ export class Audio {
     s.start(at);
   }
 
-  play(name: 'snap' | 'pop' | 'paint' | 'turn' | 'tap' | 'no' | 'star' | 'cheer' | 'jump' | 'boing' | 'gem' | 'throw' | 'crash' | 'splash' | 'whoosh', pitch = 1) {
+  play(name: 'snap' | 'pop' | 'paint' | 'turn' | 'tap' | 'no' | 'star' | 'cheer' | 'jump' | 'boing' | 'gem' | 'throw' | 'crash' | 'splash' | 'whoosh' | 'horn' | 'boom', pitch = 1) {
     if (!this.sound || !this.ctx) return;
     const t = this.ctx.currentTime + 0.005;
     const n = (f: number, d: number, len: number, v: number, ty?: OscillatorType, sl?: number) => this.note(f, t + d, len, v, ty, sl);
@@ -74,6 +93,8 @@ export class Audio {
       case 'gem': n(1047 * pitch, 0, 0.16, 0.2, 'triangle'); n(1568 * pitch, 0.07, 0.4, 0.2, 'triangle'); break;
       case 'throw': n(500, 0, 0.2, 0.16, 'sine', 0.5); break;
       case 'crash': for (let i = 0; i < 9; i++) this.click(t + i * 0.035 + Math.random() * 0.03, 900 + Math.random() * 1900, 0.8, 0.05); n(120, 0, 0.25, 0.4, 'triangle', 0.5); break;
+      case 'horn': for (const d of [0, 0.2]) { n(392, d, 0.15, 0.2, 'triangle'); n(494, d, 0.15, 0.2, 'triangle'); } break;
+      case 'boom': n(130, 0, 0.3, 0.4, 'sine', 0.4); for (let i = 0; i < 7; i++) this.click(t + 0.05 + Math.random() * 0.4, 2200 + Math.random() * 2500, 0.3, 0.04); break;
       case 'splash': this.click(t, 700, 1.2, 0.35); this.click(t + 0.08, 1500, 0.6, 0.25); break;
       case 'whoosh': for (let i = 0; i < 6; i++) this.click(t + i * 0.05, 1200 + i * 260, 0.6, 0.04); n(300, 0, 0.35, 0.2, 'sine', 3);
     }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { World, groupPiece, singlePiece, type Hit } from '../src/core/grid';
+import { World, groupPiece, singlePiece, splitFilm, type Hit } from '../src/core/grid';
 import { MODELS, sameBuild, starterTown, stepsOf } from '../src/core/models';
+import { drives, vehicleFrom } from '../src/core/vehicle';
 import { IDEAS } from '../src/core/ideas';
 import { PART, PARTS } from '../src/core/parts';
 import { freshSave, pack, parseSave, unpack } from '../src/core/store';
@@ -145,5 +146,50 @@ describe('ideas and saves', () => {
     // A save from before "Copy a model" existed.
     const { copied: _a, copies: _b, ...old } = s;
     expect(parseSave(JSON.stringify(old))).toMatchObject({ copied: [], copies: {} });
+  });
+});
+
+describe('driving', () => {
+  const place = (id: string, r: number, extra: Parameters<World['add']>[0][] = []) => {
+    const w = new World();
+    for (const b of extra) w.add(b);
+    for (const b of groupPiece(MODELS.find((m) => m.id === id)!.bricks, r).items) w.add({ ...b, x: b.x + 10, y: b.y + (extra.length ? 1 : 0), z: b.z + 10 });
+    return w;
+  };
+  const first = (w: World) => [...w.bricks.values()].find(drives)!;
+  it('takes the whole model, knows what it is and which way it faces', () => {
+    for (const [id, kind] of [['car', 'car'], ['bike', 'car'], ['truck', 'car'], ['plane', 'plane'], ['boat', 'boat']]) for (const r of [0, 1, 2, 3]) {
+      const w = place(id, r);
+      const v = vehicleFrom(w, first(w))!;
+      expect(v.kind, id).toBe(kind);
+      expect(v.bricks.length, id).toBe(w.bricks.size);
+      expect(v.front, id).toBe(r);
+    }
+  });
+  it('leaves the road and the house next door behind', () => {
+    const w = place('car', 0, [{ p: 'p66', x: 9, y: 0, z: 9, r: 0, c: 0 }, { p: 'p66', x: 15, y: 0, z: 9, r: 0, c: 0 }]);
+    w.add({ p: 'b24', x: 11, y: 1, z: 14, r: 0, c: 0 });
+    const v = vehicleFrom(w, first(w))!;
+    expect(v.bricks.length).toBe(w.bricks.size - 3);
+  });
+});
+
+describe('build movie', () => {
+  it('films the child’s pieces in order, with the starter town already standing', () => {
+    const w = new World();
+    for (const b of starterTown()) w.add(b);
+    const n = w.bricks.size;
+    const a = w.add({ p: 'b22', x: 30, y: 0, z: 40, r: 0, c: 0 });
+    w.add({ p: 'b22', x: 33, y: 0, z: 40, r: 0, c: 0 });
+    // Painting puts a piece at the end of the list, but it keeps its place in the film.
+    w.remove(a.id); w.add({ ...a, c: 3 });
+    const { set, film } = splitFilm([...w.bricks.values()]);
+    expect(set.length).toBe(n);
+    expect(film.map((b) => b.x)).toEqual([30, 33]);
+  });
+  it('films everything when it is all ready-made models', () => {
+    const w = new World();
+    for (const b of MODELS[0].bricks) w.add({ ...b, s: 1 });
+    expect(splitFilm([...w.bricks.values()]).film.length).toBe(MODELS[0].bricks.length);
   });
 });
