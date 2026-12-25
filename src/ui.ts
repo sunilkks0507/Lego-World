@@ -1,16 +1,21 @@
 import { COLORS, PART, PARTS, type Group } from './core/parts';
-import { MAX_WORLDS, unpack, type ThemeId } from './core/store';
+import { MAX_WORLDS, stickerOf, unpack, type ThemeId } from './core/store';
 import { IDEAS } from './core/ideas';
 import { MODEL, MODELS, type Model } from './core/models';
 import type { Loose } from './core/grid';
+import { openSurprise, type Surprise } from './core/surprise';
+import { say } from './audio';
+import { pairScreen } from './ui-pair';
+import { PETS, Pet } from './render/pet';
 import { HATS } from './render/nub';
 import { THEMES } from './render/stage';
 import { ICON } from './icons';
 import type { Tool } from './modes/build';
 import type { Game, Mode } from './game';
 
-type Tab = Group | 'mine';
-const TABS: { id: Tab; name: string; icon: string }[] = [
+type Tab = Group | 'mine' | 'gift';
+export const TABS: { id: Tab; name: string; icon: string }[] = [
+  { id: 'gift', name: 'Surprise', icon: 'gift' },
   { id: 'bricks', name: 'Bricks', icon: 'b22' },
   { id: 'plates', name: 'Plates', icon: 'p22' },
   { id: 'roofs', name: 'Roofs', icon: 'slope2' },
@@ -28,12 +33,12 @@ const TOOLS: { id: Tool; name: string; icon: string }[] = [
   { id: 'erase', name: 'Remove', icon: ICON.erase },
 ];
 /** Pictures of plants and lamps look best in their own colours. */
-const NATURAL: Record<string, number> = { tree: 4, pine: 5, bush: 3, flower: 9, rock: 11, wheel3: 2, windscreen: 0, door: 5, slope2: 0, p22: 3, eye: 8 };
+export const NATURAL: Record<string, number> = { gift: 9, tree: 4, pine: 5, bush: 3, flower: 9, rock: 11, wheel3: 2, windscreen: 0, door: 5, slope2: 0, p22: 3, eye: 8 };
 
 /** The preview build runs inside a frame where files cannot be downloaded. */
 const CAN_DOWNLOAD = import.meta.env.MODE !== 'single';
 
-function h(tag: string, attrs: Record<string, string | boolean | ((e: never) => void)> = {}, ...kids: (Node | string)[]): HTMLElement {
+export function h(tag: string, attrs: Record<string, string | boolean | ((e: never) => void)> = {}, ...kids: (Node | string)[]): HTMLElement {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
     if (typeof v === 'function') e.addEventListener(k, v as unknown as EventListener);
@@ -44,7 +49,7 @@ function h(tag: string, attrs: Record<string, string | boolean | ((e: never) => 
   e.append(...kids);
   return e;
 }
-const button = (icon: string, label: string, click: () => void, cls = '', text = true) => {
+export const button = (icon: string, label: string, click: () => void, cls = '', text = true) => {
   const b = h('button', { type: 'button', class: cls, 'aria-label': label, title: label, click, html: icon });
   if (text) b.append(h('span', {}, label));
   return b as HTMLButtonElement;
@@ -56,6 +61,8 @@ export class UI {
   private el: Record<string, HTMLElement> = {};
   private bubbleTimer = 0;
   private warned = false;
+  /** What came out of the surprise box last. */
+  private surprise: Surprise[] = [];
 
   constructor(private g: Game) {
     // After a tap, let go of the button, so Enter and Space go back to the game.
@@ -70,7 +77,7 @@ export class UI {
     this.g.stage.picture(c, items, turn);
     return c;
   }
-  private picOf(id: string, color: number, size = 60): HTMLCanvasElement {
+  picOf(id: string, color: number, size = 60): HTMLCanvasElement {
     if (id.startsWith('m:')) return this.pic(MODEL[id.slice(2)].bricks, size);
     return this.pic([{ p: id, x: 0, y: 0, z: 0, r: 0, c: color }], size);
   }
@@ -78,6 +85,9 @@ export class UI {
   trayHeight(): number {
     return this.el.tray?.isConnected && !this.g.copy.looking && !this.g.movie.on ? this.el.tray.offsetHeight : 0;
   }
+
+  /** How much of each half the small trays cover. */
+  pairTray(): number { return this.root.querySelector<HTMLElement>('.half .tray')?.offsetHeight ?? 0; }
 
   show(mode: Mode) {
     this.root.replaceChildren();
@@ -88,6 +98,7 @@ export class UI {
     if (mode === 'build' || mode === 'copy') this.buildScreen();
     if (mode === 'guide') this.guideScreen();
     if (mode === 'play') this.playScreen();
+    if (mode === 'together') this.root.append(...pairScreen(this, this.g));
     this.measure();
   }
 
@@ -117,11 +128,13 @@ export class UI {
           button(ICON.look, 'Copy a model', tap(() => this.modelsDialog('copy')), 'big b4'),
           button(ICON.book, 'Guided builds', tap(() => this.modelsDialog()), 'big b2'),
           button(ICON.town, 'My town', tap(() => g.openTown()), 'big b5'),
+          button(ICON.pair, 'Build together', tap(() => g.openPair()), 'big b6'),
           button(ICON.play, 'Explore', tap(() => g.go('play')), 'big b3'),
         ),
         h('div', { class: 'row' },
           button(ICON.globe, 'My worlds', tap(() => this.worldsDialog()), 'mid'),
           this.nubButton(),
+          button(ICON.sticker, 'Stickers', tap(() => this.stickersDialog()), 'mid'),
           button(ICON.gear, 'Settings', tap(() => this.settingsDialog()), 'mid'),
         ),
       ),
@@ -135,6 +148,7 @@ export class UI {
   // ---------- Build ----------
   private buildScreen() {
     const { g } = this, b = g.build;
+    if (g.mode === 'copy' && this.tab === 'gift') this.tab = 'bricks';
     this.el.idea = h('button', { type: 'button', class: 'idea', click: () => { g.audio.play('tap'); this.ideasDialog(); } });
     const copy = g.mode === 'copy';
     const clear = button(ICON.sweep, 'Clear the platform', () => {
@@ -158,7 +172,7 @@ export class UI {
     this.el.colors = h('div', { class: 'colors', role: 'group', 'aria-label': 'Colours' },
       ...COLORS.map((c, i) => h('button', { type: 'button', style: `--c:${c.hex}`, 'aria-label': c.name, title: c.name, 'data-c': String(i), click: () => { g.audio.play('tap'); b.setColor(i); this.build(true); } })));
     this.el.tabs = h('div', { class: 'tabs', role: 'group', 'aria-label': 'Kinds of piece' },
-      ...TABS.map((t) => {
+      ...TABS.filter((t) => !copy || t.id !== 'gift').map((t) => {
         const e = h('button', { type: 'button', 'aria-label': t.name, title: t.name, click: () => { g.audio.play('tap'); this.tab = t.id; this.build(true); } }, this.picOf(t.icon, NATURAL[t.icon] ?? 7, 36), h('span', {}, t.name));
         e.dataset.tab = t.id;
         return e;
@@ -176,9 +190,7 @@ export class UI {
     const { g } = this;
     const now = () => (g.current.weather === 'rain' ? ICON.rain : g.current.weather === 'snow' ? ICON.snow : g.current.weather === 'rainbow' ? ICON.rainbow : g.current.night ? ICON.moon : ICON.sun);
     const b = button(now(), 'Weather', () => {
-      g.audio.play('tap');
-      if (this.el.sky?.isConnected) { this.el.sky.remove(); return; }
-      document.querySelector('.bubble')?.remove();
+      if (!this.opens('weather')) return;
       const pick = (icon: string, label: string, on: () => boolean, fn: () => void) => {
         const e = button(icon, label, () => { fn(); b.innerHTML = now(); mark(); }, 'tool');
         e.dataset.on = '';
@@ -187,7 +199,7 @@ export class UI {
       };
       const marks: (() => void)[] = [], mark = () => marks.forEach((m) => m());
       const is = (w: string) => () => (g.current.weather ?? 'clear') === w;
-      this.el.sky = h('div', { class: 'sky', role: 'group', 'aria-label': 'Weather' },
+      this.panel('weather', 'Weather',
         pick(ICON.sun, 'Clear', is('clear'), () => g.setWeather('clear')),
         pick(ICON.rain, 'Rain', is('rain'), () => g.setWeather('rain')),
         pick(ICON.snow, 'Snow', is('snow'), () => g.setWeather('snow')),
@@ -196,9 +208,43 @@ export class UI {
         // It is always night on the moon.
         ...(g.current.theme === 'moon' ? [] : [pick(ICON.moon, 'Night', () => g.current.night, () => g.toggleNight())]));
       mark();
-      this.root.append(this.el.sky);
     }, 'sq', false);
     return b;
+  }
+  /** The weather and animal buttons each open a panel. Only one is open at a time. */
+  private opens(name: string): boolean {
+    this.g.audio.play('tap');
+    document.querySelector('.bubble')?.remove();
+    const was = this.el.sky?.isConnected && this.el.sky.dataset.name;
+    this.el.sky?.remove();
+    return was !== name;
+  }
+  private panel(name: string, label: string, ...kids: HTMLElement[]) {
+    this.el.sky = h('div', { class: 'sky', role: 'group', 'aria-label': label, 'data-name': name }, ...kids);
+    this.root.append(this.el.sky);
+  }
+
+  /** Choose which animal comes along. */
+  private petButton(): HTMLElement {
+    const { g } = this;
+    return button(ICON.paw, 'Animal friends', () => {
+      if (!this.opens('pets')) return;
+      const all: HTMLElement[] = [];
+      const mark = () => all.forEach((e) => e.setAttribute('aria-pressed', String(e.dataset.pet === g.save.pet)));
+      const pet = new Pet();
+      for (const p of PETS) {
+        const c = document.createElement('canvas');
+        c.width = c.height = 128;
+        pet.set(p.id);
+        g.stage.portrait(c, pet.group, 0.8, 0.72);
+        all.push(h('button', { type: 'button', class: 'tool', 'aria-label': p.name, title: p.name, 'data-pet': p.id, click: () => { g.play.friend.choose(p.id); mark(); } }, c, h('span', {}, p.name)));
+      }
+      const none = button(ICON.close, 'Just Nub', () => { g.play.friend.choose(''); mark(); }, 'tool');
+      none.dataset.pet = '';
+      all.push(none);
+      this.panel('pets', 'Animal friends', ...all);
+      mark();
+    }, 'sq', false);
   }
 
   private movie() {
@@ -240,7 +286,8 @@ export class UI {
     if (!this.g.building) return;
     const b = this.g.build;
     const held = PART[b.held];
-    if (held && this.tab !== held.group && !pictures) { this.tab = held.group; pictures = true; }
+    const boxed = this.tab === 'gift' && this.surprise.some((s) => s.p === b.held);
+    if (held && this.tab !== held.group && !pictures && !boxed) { this.tab = held.group; pictures = true; }
     const mark = (e: Element, on: boolean) => e.setAttribute('aria-pressed', String(on));
     for (const e of this.el.tools.children) mark(e, (e as HTMLElement).dataset.tool === b.tool);
     for (const e of this.el.colors.children) mark(e, (e as HTMLElement).dataset.c === String(b.color));
@@ -262,7 +309,30 @@ export class UI {
     if (r.left < box.left || r.right > box.right) shelf.scrollLeft += r.left - box.left - box.width / 2 + r.width / 2;
   }
 
+  /** The surprise box: three pieces to start from when nobody knows what to build. */
+  private fillSurprise() {
+    const { g } = this, b = g.build;
+    const open = h('button', { type: 'button', class: this.surprise.length ? 'wide box again' : 'wide box', 'aria-label': 'Open the surprise box', click: () => {
+      this.surprise = openSurprise();
+      g.audio.play('star');
+      b.color = this.surprise[0].c;
+      b.pick(this.surprise[0].p);
+      this.build(true);
+      for (const e of this.el.parts.querySelectorAll('[data-id]')) e.classList.add('out');
+    } }, this.picOf('gift', 9, 60), h('span', {}, this.surprise.length ? 'Again!' : 'Open me!'));
+    this.el.parts.replaceChildren(open, ...this.surprise.map((s) => {
+      const e = h('button', { type: 'button', 'aria-label': `${COLORS[s.c].name} ${PART[s.p].name}`, title: PART[s.p].name, 'data-id': s.p }, this.picOf(s.p, s.c));
+      const take = () => { b.color = s.c; b.pick(s.p); this.build(); };
+      e.addEventListener('pointerdown', (ev) => { take(); g.input.dragFrom(ev, this.el.tray); });
+      e.addEventListener('click', () => { take(); g.audio.play('tap'); });
+      return e;
+    }));
+    this.el.parts.dataset.tab = 'gift';
+    this.el.parts.scrollLeft = 0;
+  }
+
   private fillParts() {
+    if (this.tab === 'gift') { this.fillSurprise(); return; }
     const { g } = this, b = g.build;
     const ids = this.tab === 'mine' ? g.save.models.map((m) => `m:${m}`) : PARTS.filter((p) => p.group === this.tab).map((p) => p.id);
     const scroll = this.el.parts.scrollLeft, same = this.el.parts.dataset.tab === this.tab;
@@ -338,7 +408,7 @@ export class UI {
     const d = this.dialog(m.name, 'win',
       h('div', { class: 'pair' }, h('figure', {}, this.pic(m.bricks, 140), h('figcaption', {}, 'The model')), h('figure', {}, this.pic(mine.slice(0, 500), 140), h('figcaption', {}, 'Yours'))),
       h('p', { class: 'say' }, words),
-      ...(star ? [h('div', { class: 'earned', html: ICON.star, role: 'img', 'aria-label': 'You earned a star' })] : []),
+      ...(star ? [h('div', { class: 'earned', html: ICON.star, role: 'img', 'aria-label': 'You earned a star' }), this.newSticker(m)] : []),
       h('div', { class: 'row' },
         button(ICON.brick, 'Keep building', () => d.close(), 'mid main'),
         ...(next ? [button(ICON.look, `Copy the ${next.name.toLowerCase()}`, () => { d.close(); g.go('copy', next.id); }, 'mid')] : [])));
@@ -350,13 +420,40 @@ export class UI {
     const d = this.dialog(m.name, 'win',
       this.pic(m.bricks, 170),
       h('p', { class: 'say' }, m.cheer),
-      ...(first ? [h('div', { class: 'earned', html: `${ICON.star}${ICON.star}`, role: 'img', 'aria-label': 'You earned 2 stars' })] : []),
+      ...(first ? [h('div', { class: 'earned', html: `${ICON.star}${ICON.star}`, role: 'img', 'aria-label': 'You earned 2 stars' }), this.newSticker(m)] : []),
       h('div', { class: 'row' },
         button(ICON.brick, 'Put it in my world', () => { d.close(); g.build.held = `m:${m.id}`; g.build.tool = 'build'; this.tab = 'mine'; g.go('build'); }, 'mid main'),
         ...(next ? [button(ICON.book, `Build the ${next.name.toLowerCase()}`, () => { d.close(); g.go('guide', next.id); }, 'mid')] : []),
       ));
     g.audio.play('star');
     g.hint(m.cheer);
+  }
+
+  // ---------- Sticker book ----------
+  private sticker(m: Model, size: number): HTMLElement {
+    const c = this.pic(m.bricks, size);
+    c.className = ['blank', 'stuck', 'stuck gold'][stickerOf(this.g.save, m.id)];
+    return c;
+  }
+  private newSticker(m: Model): HTMLElement {
+    const gold = stickerOf(this.g.save, m.id) === 2;
+    return button('', gold ? 'Your sticker is gold now!' : 'New sticker!', () => { this.g.audio.play('tap'); this.stickersDialog(); }, 'mid peel');
+  }
+  private stickersDialog() {
+    const { g } = this, got = MODELS.filter((m) => stickerOf(g.save, m.id)).length;
+    const d = this.dialog(`Stickers ${got}/${MODELS.length}`, 'wide', h('div', { class: 'album' }, ...MODELS.map((m) => {
+      const n = stickerOf(g.save, m.id), pic = this.sticker(m, 104);
+      const e = h('button', { type: 'button', 'aria-label': n ? `${m.name}${n > 1 ? ', gold' : ''}` : `${m.name}, not finished yet. Build it`, click: () => {
+        if (!n) { d.close(); g.audio.play('tap'); g.go('guide', m.id); return; }
+        // Peel and stick again, just for fun.
+        pic.classList.remove('press');
+        void pic.offsetWidth;
+        pic.classList.add('press');
+        g.audio.play('snap');
+        say(m.name, g.save.voice && g.save.sound);
+      } }, pic, h('span', {}, m.name));
+      return e;
+    })), h('p', { class: 'note' }, 'Finish a model to get its sticker. Build it both ways, guided and copied, to turn it gold.'));
   }
 
   // ---------- Explore ----------
@@ -387,12 +484,13 @@ export class UI {
       return e;
     };
     this.el.hop = button(ICON.drive, 'Hop in', () => p.hop(), 'act hop');
+    this.el.feed = act(ICON.snack, 'Snack', 'act', () => p.feed());
     this.el.throw = act(ICON.ball, 'Throw', 'act throw', () => p.throwBall());
     this.el.jump = act(ICON.jump, 'Jump', 'act jump', () => { p.drive.up = true; p.jump(); }, () => { p.drive.up = false; });
     this.root.append(
-      h('header', { class: 'top' }, this.back(), this.el.gems, h('i', { class: 'gap' }), this.skyButton(), button(ICON.brick, 'Build', () => { g.audio.play('tap'); g.go('build'); }, 'go')),
+      h('header', { class: 'top' }, this.back(), this.el.gems, h('i', { class: 'gap' }), this.petButton(), this.skyButton(), button(ICON.brick, 'Build', () => { g.audio.play('tap'); g.goBuild(); }, 'go')),
       this.el.fix, stick,
-      h('div', { class: 'acts' }, this.el.hop, this.el.throw, this.el.jump),
+      h('div', { class: 'acts' }, this.el.hop, this.el.throw, this.el.feed, this.el.jump),
     );
     this.play();
   }
@@ -413,6 +511,7 @@ export class UI {
     this.el.hop.hidden = !d.on && !d.near;
     label(this.el.hop, d.on ? ICON.jump : ICON.drive, d.on ? 'Hop out' : 'Hop in');
     this.el.throw.hidden = d.on;
+    this.el.feed.hidden = d.on || !this.g.save.pet;
     this.el.hop.parentElement?.classList.toggle('two', d.on);
     const plane = d.on && d.v.kind === 'plane';
     label(this.el.jump, d.on && !plane ? ICON.horn : ICON.jump, plane ? 'Fly up' : d.on ? 'Beep' : 'Jump');
@@ -491,9 +590,9 @@ export class UI {
         return b;
       })));
     for (const w of g.save.worlds) {
-      const items = unpack(w.bricks).slice(0, 500), t = THEMES[w.theme], name = w.free ? 'Free build' : t.name;
+      const items = unpack(w.bricks).slice(0, 500), t = THEMES[w.theme], name = w.pair ? 'Together' : w.free ? 'Free build' : t.name;
       const card = h('div', { class: w.id === g.save.current ? 'card now' : 'card' },
-        h('button', { type: 'button', class: 'open', 'aria-label': `Open ${name}, ${w.bricks.length} pieces`, style: `--sky:${t.skyTop};--land:${t.ground}`, click: () => { d.close(); g.audio.play('tap'); if (w.id !== g.save.current) g.openWorld(w.id); g.go('build'); } },
+        h('button', { type: 'button', class: 'open', 'aria-label': `Open ${name}, ${w.bricks.length} pieces`, style: `--sky:${t.skyTop};--land:${t.ground}`, click: () => { d.close(); g.audio.play('tap'); if (w.id !== g.save.current) g.openWorld(w.id); g.goBuild(); } },
           items.length ? this.pic(items, 230) : h('i'), h('span', {}, name)));
       if (g.save.worlds.length > 1) card.append(button(ICON.bin, `Throw away ${name}`, () => this.confirm(`Throw this ${w.free ? 'free build' : `${t.name.toLowerCase()} world`} away?`, 'You can’t get it back.', 'Throw away', () => { g.deleteWorld(w.id); g.audio.play('pop'); this.worldsDialog(); }, () => this.worldsDialog()), 'sq bin', false));
       list.append(card);
@@ -551,7 +650,7 @@ export class UI {
     this.dialog('Settings', 'set', row(ICON.sound, 'Sounds', 'sound'), row(ICON.music, 'Music', 'music'), row(ICON.talk, 'Read tips aloud', 'voice'),
       h('details', {}, h('summary', {}, 'For grown-ups'),
         h('p', {}, 'Snapton has no adverts, no chat, no accounts and nothing to buy. Worlds are saved in this browser on this device only, so clearing the browser’s data deletes them.'),
-        h('p', {}, 'On a computer: arrow keys move the piece and Enter places it. R turns, C changes colour, B builds, M moves, P paints, X removes, Q and E look around, and Ctrl+Z undoes. When exploring, E hops in and out of anything that can move, and holding Space flies up.')));
+        h('p', {}, 'On a computer: arrow keys move the piece and Enter places it. R turns, C changes colour, B builds, M moves, P paints, X removes, Q and E look around, and Ctrl+Z undoes. When exploring, E hops in and out of anything that can move, and holding Space flies up. G gives your animal friend a snack.')));
   }
 
   private photo() {

@@ -30,6 +30,7 @@ export class Drive {
   private tilt = 0;
   private cells: [number, number, number][] = [];
   private seat = new THREE.Vector3();
+  private roof = 0;
   private middle = new THREE.Vector3();
   private safe = { x: 0, z: 0, yaw: 0 };
   private wait = 0;
@@ -102,6 +103,8 @@ export class Drive {
       const top = tops.get(`${x},${z}`) ?? (steer ? steer.y : v.y + v.h);
       this.seat.set(x + 0.5, top / 2, z + 0.5);
     }
+    // The animal rides on Nub's head, or on the roof when there is one.
+    this.roof = Math.max(this.seat.y + 1.06, (tops.get(`${Math.floor(this.seat.x)},${Math.floor(this.seat.z)}`) ?? 0) / 2) - this.middle.y;
     this.seat.sub(this.middle);
   }
 
@@ -195,6 +198,7 @@ export class Drive {
   }
   /** Where Nub sits, in the world. */
   seatAt(out: THREE.Vector3) { return out.copy(this.seat).applyQuaternion(this.turnOf()).add(this.pos); }
+  petAt(out: THREE.Vector3, hat: number) { return out.copy(this.seat).setY(this.roof + hat).applyQuaternion(this.turnOf()).add(this.pos); }
   get size() { return Math.max(this.v.w, this.v.d); }
 
   /** Hop out: line the build up with the studs and park it in the nearest free place. */

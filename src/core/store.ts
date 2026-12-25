@@ -1,6 +1,7 @@
 import type { Loose } from './grid';
 import { PART, COLORS } from './parts';
 import { starterTown } from './models';
+import type { PetId } from '../render/pet';
 
 export type ThemeId = 'meadow' | 'beach' | 'snow' | 'moon';
 export type WeatherId = 'clear' | 'rain' | 'snow' | 'rainbow';
@@ -14,6 +15,8 @@ export interface SavedWorld {
   weather?: WeatherId;
   /** A free build: an empty platform with no goals, tips or stars. */
   free?: true;
+  /** The platform two children share in "Build together". Also free of goals. */
+  pair?: true;
   bricks: Row[];
 }
 export interface Save {
@@ -30,6 +33,8 @@ export interface Save {
   copies: Record<string, Row[]>;
   gems: number;
   nub: { color: number; hat: number };
+  /** The animal that comes along while exploring. Empty for none. */
+  pet: PetId | '';
   sound: boolean;
   music: boolean;
   voice: boolean;
@@ -54,7 +59,7 @@ export function freshSave(): Save {
   const first = newWorld('meadow', starterTown());
   return {
     v: 1, worlds: [first], current: first.id, town: first.id, ideas: [], models: [], copied: [], copies: {}, gems: 0,
-    nub: { color: 1, hat: 0 }, sound: true, music: true, voice: true, hints: [],
+    nub: { color: 1, hat: 0 }, pet: 'pup', sound: true, music: true, voice: true, hints: [],
   };
 }
 
@@ -79,3 +84,5 @@ export function writeSave(s: Save): boolean {
   try { localStorage.setItem(KEY, JSON.stringify(s)); return true; } catch { return false; }
 }
 export const starsOf = (s: Save) => s.ideas.length + s.models.length * 2 + s.copied.length + s.gems;
+/** The sticker for a model: 0 none yet, 1 finished one way, 2 gold, for both guided and copied. */
+export const stickerOf = (s: Save, id: string) => Number(s.models.includes(id)) + Number(s.copied.includes(id));

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { splitFilm, type Brick } from '../core/grid';
-import { PART } from '../core/parts';
+import { PART, noteOf } from '../core/parts';
 import { basePoint } from '../render/bricks';
 import type { Game } from '../game';
 
@@ -51,7 +51,8 @@ export class Movie {
     while (this.next < this.queue.length && this.clock >= this.next * this.gap) {
       const b = this.queue[this.next++];
       this.g.view.add(b, true);
-      if (this.quiet <= 0) { this.g.audio.play('snap', 0.85 + (this.next / this.queue.length) * 0.7); this.quiet = 0.07; }
+      if (PART[b.p].feel === 'music') this.g.audio.tune(noteOf(b.c));
+      else if (this.quiet <= 0) { this.g.audio.play('snap', 0.85 + (this.next / this.queue.length) * 0.7); this.quiet = 0.07; }
     }
     if (this.next >= this.queue.length && this.clock > this.queue.length * this.gap + 0.5) {
       this.ended = true;

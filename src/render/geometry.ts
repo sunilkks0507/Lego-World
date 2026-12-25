@@ -483,6 +483,15 @@ function build(id: string): PartGeometry {
     case 'log': return { tint: merge([along(0.46, 3.9, 0, 0.48), rod([0.6, 0.6, 0], [0.9, 0.98, 0.2], 0.12)]), fixed: painted(merge([along(0.36, 0.05, 1.96, 0.48), along(0.36, 0.05, -1.96, 0.48)]), '#f0cf9a') };
 
     // ----- Faces, friends and surprises -----
+    case 'music': case 'music4': {
+      // A flat tile with a white note on top.
+      const note = (x: number) => [
+        move(new THREE.CylinderGeometry(0.27, 0.27, 0.05, 16).scale(1.2, 1, 0.9), x - 0.16, H, 0.42),
+        move(softBox(0.1, 0.05, 1.05, 0.01), x + 0.11, H - 0.025, -0.08),
+        move(softBox(0.46, 0.05, 0.2, 0.01), x + 0.29, H - 0.025, -0.52),
+      ];
+      return { tint: softBox(W, H, D), fixed: painted(merge(id === 'music' ? note(0) : [...note(-1), ...note(1)]), '#ffffff') };
+    }
     case 'smile': {
       const mouth = new THREE.TorusGeometry(0.42, 0.075, 8, 18, Math.PI);
       mouth.rotateZ(Math.PI);

@@ -249,12 +249,35 @@ export class Stage {
   }
 
   render(dt: number, shadows: boolean) {
+    this.drift(dt, shadows);
+    this.renderer.render(this.scene, this.camera);
+    this.pace(dt);
+  }
+
+  /** Draw the world once for each half of the screen. */
+  renderPair(dt: number, shadows: boolean, views: { cam: THREE.Camera; box: DOMRect }[]) {
+    this.drift(dt, shadows);
+    const r = this.renderer;
+    r.setScissorTest(true);
+    for (const { cam, box } of views) {
+      const at = [box.left, this.h - box.bottom, box.width, box.height] as const;
+      r.setViewport(...at);
+      r.setScissor(...at);
+      r.render(this.scene, cam);
+    }
+    r.setScissorTest(false);
+    r.setViewport(0, 0, this.w, this.h);
+    this.pace(dt);
+  }
+
+  private drift(dt: number, shadows: boolean) {
     this.sea.uniforms.t.value += dt;
-    this.clouds.rotation.y = 0;
     for (const c of this.clouds.children) c.position.x += dt * 0.35;
     if (shadows) this.renderer.shadowMap.needsUpdate = true;
-    this.renderer.render(this.scene, this.camera);
-    // Keep older phones smooth: lower the sharpness first, then switch shadows off.
+  }
+
+  /** Keep older phones smooth: lower the sharpness first, then switch shadows off. */
+  private pace(dt: number) {
     if (dt > 0.034 && dt < 0.25) this.slow++; else this.slow = Math.max(0, this.slow - 0.5);
     if (this.slow > 70 && this.quality < 3) {
       this.slow = 0;
@@ -288,8 +311,8 @@ export class Stage {
     this.thumbs.remove(group);
   }
 
-  /** Paint Nub, dressed up, onto a 2D canvas. */
-  portrait(target: HTMLCanvasElement, nub: THREE.Object3D, size = 1.05) {
+  /** Paint Nub, dressed up, or an animal friend, onto a 2D canvas. */
+  portrait(target: HTMLCanvasElement, nub: THREE.Object3D, size = 1.05, middle = 0.98) {
     const home = nub.parent, was = nub.visible, pos = nub.position.clone(), turn = nub.rotation.y;
     nub.visible = true;
     nub.position.set(0, 0, 0);
@@ -297,7 +320,7 @@ export class Stage {
     this.thumbs.add(nub);
     const cam = new THREE.OrthographicCamera(-size, size, size, -size, 0.1, 30);
     cam.position.set(3.2, 2.6, 7);
-    cam.lookAt(0, 0.98, 0);
+    cam.lookAt(0, middle, 0);
     cam.updateMatrixWorld();
     this.stamp(target, cam, Math.min(target.width, this.canvas.width, this.canvas.height));
     nub.visible = was;

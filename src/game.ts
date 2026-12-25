@@ -14,9 +14,10 @@ import { CopyMode } from './modes/copy';
 import { GuideMode } from './modes/guide';
 import { Movie } from './modes/movie';
 import { PlayMode } from './modes/play';
+import { Together } from './modes/together';
 import { UI } from './ui';
 
-export type Mode = 'home' | 'build' | 'copy' | 'guide' | 'play';
+export type Mode = 'home' | 'build' | 'copy' | 'guide' | 'play' | 'together';
 
 /** Short tips, shown once each, at the moment they help. */
 const TIPS = {
@@ -26,6 +27,7 @@ const TIPS = {
   guide: ['Tap the glowing spot to add the piece!', 'Click the glowing spot to add the piece!'],
   play: ['Find the golden gems! Use the stick to walk.', 'Find the golden gems! Walk with the arrow keys and jump with space.'],
   drive: ['You can drive this! Tap Hop in.', 'You can drive this! Press E to hop in.'],
+  pet: ['This is your friend! Tap Snack to feed it.', 'This is your friend! Press G to give it a snack.'],
   fix: ['Oops! Tap the magnet to snap it all back.', 'Oops! Press the magnet to snap it all back.'],
 } as const;
 export type Tip = keyof typeof TIPS;
@@ -49,6 +51,7 @@ export class Game {
   copy: CopyMode;
   play: PlayMode;
   movie: Movie;
+  together: Together;
   ui: UI;
   touch = matchMedia('(pointer: coarse)').matches;
   /** Tests draw frames by hand. */
@@ -79,6 +82,7 @@ export class Game {
     this.copy = new CopyMode(this);
     this.play = new PlayMode(this);
     this.movie = new Movie(this);
+    this.together = new Together(this);
     this.ui = new UI(this);
     this.audio.sound = this.save.sound;
     this.audio.music = this.save.music;
@@ -121,6 +125,7 @@ export class Game {
       this.view.show(this.world.bricks.values());
     }
     if (this.mode === 'play') this.play.exit();
+    if (this.mode === 'together') this.together.exit();
     if (this.mode === 'guide') { this.guide.exit(); this.view.show(this.world.bricks.values()); }
     const from = this.mode;
     this.mode = mode;
@@ -139,6 +144,7 @@ export class Game {
     if (mode === 'build' || mode === 'home' || mode === 'copy') this.build.enter();
     if (mode === 'guide') this.guide.start(model!);
     if (mode === 'play') this.play.enter();
+    if (mode === 'together') this.together.enter();
     this.ui.show(mode);
     if (mode !== 'copy') this.sky();
     this.resize();
@@ -170,7 +176,7 @@ export class Game {
   }
   /** Free build: the child's own empty platform. It is made the first time, then kept. */
   openFree() {
-    let w = this.current.free ? this.current : this.save.worlds.find((x) => x.free);
+    let w = this.current.free && !this.current.pair ? this.current : this.save.worlds.find((x) => x.free && !x.pair);
     if (!w) {
       w = { ...newWorld('meadow'), free: true };
       this.save.worlds.push(w);
@@ -178,6 +184,18 @@ export class Game {
     if (w.id !== this.save.current) this.openWorld(w.id);
     this.go('build');
   }
+  /** Build together: one empty platform shared by two children. */
+  openPair() {
+    let w = this.save.worlds.find((x) => x.pair);
+    if (!w) {
+      w = { ...newWorld('meadow'), free: true, pair: true };
+      this.save.worlds.push(w);
+    }
+    if (w.id !== this.save.current) this.openWorld(w.id);
+    this.go('together');
+  }
+  /** Go back to building in whichever way the open world is built. */
+  goBuild() { this.go(this.current.pair ? 'together' : 'build'); }
   /** My town: a world with ideas and stars, and a starter town if every other one was thrown away. */
   openTown() {
     let w = this.current.free ? this.save.worlds.find((x) => x.id === this.save.town && !x.free) ?? this.save.worlds.find((x) => !x.free) : this.current;
@@ -272,7 +290,7 @@ export class Game {
   private key(e: KeyboardEvent, down: boolean) {
     this.audio.wake();
     const el = e.target as HTMLElement;
-    if (document.querySelector('dialog[open]') || this.mode === 'home') return;
+    if (document.querySelector('dialog[open]') || this.mode === 'home' || this.mode === 'together') return;
     // Let Enter and Space press a focused button.
     if (el.tagName === 'BUTTON' && (e.key === 'Enter' || e.key === ' ') && el.matches(':focus-visible')) return;
     if (this.copy.looking && down && (e.key === 'Escape' || e.key === 'Enter')) { this.copy.back(); return; }
@@ -296,6 +314,7 @@ export class Game {
   resize() {
     this.stage.resize();
     this.stage.inset(this.ui.trayHeight());
+    if (this.mode === 'together') this.together.layout(this.ui.pairTray());
   }
 
   step(dt: number) {
@@ -304,6 +323,7 @@ export class Game {
     if (this.building) this.build.update(this.time);
     if (this.mode === 'guide') this.guide.update(this.time, dt);
     if (this.mode === 'play') this.play.update(this.time, dt);
+    if (this.mode === 'together') this.together.update(this.time, dt);
     this.movie.update(dt);
     // Rain and snow drift slowly for anyone who asked their device for less motion.
     this.stage.weather.update(this.bits.still ? dt * 0.2 : dt, this.rig.target, this.rig.yaw);
@@ -312,7 +332,8 @@ export class Game {
     this.rig.update(dt, this.mode === 'play' ? this.play.reach : undefined);
   }
   draw(dt: number) {
-    this.stage.render(dt, this.view.dirty || this.mode === 'play');
+    if (this.mode === 'together') this.stage.renderPair(dt, this.view.dirty, this.together.views());
+    else this.stage.render(dt, this.view.dirty || this.mode === 'play');
     this.view.dirty = false;
   }
 
