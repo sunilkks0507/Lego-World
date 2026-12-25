@@ -257,28 +257,21 @@ export class Stage {
   picture(target: HTMLCanvasElement, items: Loose[], turn = 0.6) {
     const px = Math.min(target.width, this.canvas.width, this.canvas.height);
     const group = looseMeshes(items);
-    let x0 = 99, y0 = 99, z0 = 99, x1 = -99, y1 = -99, z1 = -99;
+    this.thumbs.add(group);
+    const cam = new THREE.OrthographicCamera();
+    cam.position.set(Math.sin(turn) * 90, 47, Math.cos(turn) * 90);
+    cam.lookAt(0, 0, 0);
+    cam.updateMatrixWorld();
+    // Frame the pieces themselves, so long thin models fill the picture too.
+    const box = new THREE.Box3(), p = new THREE.Vector3();
     for (const b of items) {
       const [w, d] = footprint(PART[b.p], b.r);
-      x0 = Math.min(x0, b.x); x1 = Math.max(x1, b.x + w);
-      y0 = Math.min(y0, b.y / 2); y1 = Math.max(y1, (b.y + PART[b.p].h) / 2 + 0.15);
-      z0 = Math.min(z0, b.z); z1 = Math.max(z1, b.z + d);
+      for (const x of [b.x, b.x + w]) for (const y of [b.y / 2, (b.y + PART[b.p].h) / 2 + 0.15]) for (const z of [b.z, b.z + d])
+        box.expandByPoint(p.set(x, y, z).applyMatrix4(cam.matrixWorldInverse));
     }
-    this.thumbs.add(group);
-    const c = new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
-    const cam = new THREE.OrthographicCamera();
-    cam.position.set(c.x + Math.sin(turn) * 50, c.y + 26, c.z + Math.cos(turn) * 50);
-    cam.lookAt(c);
-    cam.updateMatrixWorld();
-    // Fit the eight corners of the bounding box.
-    let half = 0;
-    const p = new THREE.Vector3();
-    for (const x of [x0, x1]) for (const y of [y0, y1]) for (const z of [z0, z1]) {
-      p.set(x, y, z).applyMatrix4(cam.matrixWorldInverse);
-      half = Math.max(half, Math.abs(p.x), Math.abs(p.y));
-    }
-    half *= 1.06;
-    Object.assign(cam, { left: -half, right: half, top: half, bottom: -half, near: 1, far: 140 });
+    box.getCenter(p);
+    const half = (Math.max(box.max.x - box.min.x, box.max.y - box.min.y) / 2) * 1.05;
+    Object.assign(cam, { left: p.x - half, right: p.x + half, top: p.y + half, bottom: p.y - half, near: -box.max.z - 9, far: -box.min.z + 9 });
     cam.updateProjectionMatrix();
     this.stamp(target, cam, px);
     this.thumbs.remove(group);

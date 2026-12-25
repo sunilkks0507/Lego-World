@@ -8,6 +8,9 @@ export class Rig {
   pitch = 0.62;
   dist = 44;
   minPitch = 0.08;
+  /** How close and how far the player may zoom. */
+  near = 7;
+  far = 90;
   private t = this.target.clone();
   private y = this.yaw;
   private p = this.pitch;
@@ -19,7 +22,7 @@ export class Rig {
     this.pitch = Math.min(1.5, Math.max(this.minPitch, this.pitch + dy * 0.005));
   }
   zoom(k: number) {
-    this.dist = Math.min(90, Math.max(7, this.dist * k));
+    this.dist = Math.min(this.far, Math.max(this.near, this.dist * k));
   }
   pan(dx: number, dy: number) {
     const k = this.dist * 0.0016;

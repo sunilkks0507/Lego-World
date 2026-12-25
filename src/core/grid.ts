@@ -91,6 +91,9 @@ export function groupPiece(items: Loose[], r: number): Piece {
   return { items: out, w: bb.w, d: bb.d, h: bb.h };
 }
 
+/** The four sideways neighbours of a cell. */
+const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+
 const key = (x: number, y: number, z: number) => x + SIZE * (z + SIZE * y);
 const inside = (x: number, y: number, z: number) =>
   x >= 0 && z >= 0 && y >= 0 && x < SIZE && z < SIZE && y < TOP;
@@ -112,10 +115,11 @@ export class World {
     return eachCell(b, (x, y, z) => inside(x, y, z) && !this.occ[key(x, y, z)]);
   }
 
-  /** True if the piece would rest on the ground or touch another piece above or below. */
+  /** True if the piece would rest on the ground or hold on to another piece. */
   connected(b: Loose): boolean {
     if (b.y === 0) return true;
-    return !eachCell(b, (x, y, z) => !(this.at(x, y - 1, z) || this.at(x, y + 1, z)));
+    const clip = PART[b.p].clip;
+    return !eachCell(b, (x, y, z) => !(this.at(x, y - 1, z) || this.at(x, y + 1, z) || (clip && SIDES.some(([i, k]) => this.at(x + i, y, z + k)))));
   }
 
   add(b: Loose & { id?: number }): Brick {
@@ -195,7 +199,12 @@ export class World {
     const z = clamp(nz > 0 ? hit.z + 1 : nz < 0 ? hit.z - piece.d : Math.round(hit.pz - piece.d / 2), piece.d);
     let y = hit.y + 1;
     if (ny < 0) y = hit.y - piece.h;
-    else if (ny === 0) y = this.brickAt(hit.x, hit.y, hit.z)?.y ?? hit.y;
+    else if (ny === 0) {
+      const b = this.brickAt(hit.x, hit.y, hit.z);
+      y = b?.y ?? hit.y;
+      // Clip-on pieces line up with the middle of the piece they are clipped to.
+      if (b && piece.items.length === 1 && PART[piece.items[0].p].clip) y += Math.round((PART[b.p].h - piece.h) / 2);
+    }
     y = Math.max(0, y);
 
     const at = (yy: number) => piece.items.map((b) => ({ ...b, x: b.x + x, y: b.y + yy, z: b.z + z }));
@@ -214,11 +223,18 @@ export class World {
     const queue: Brick[] = [];
     for (const b of this.bricks.values()) if (b.y === 0) { seen.add(b.id); queue.push(b); }
     while (queue.length) {
-      eachCell(queue.pop()!, (x, y, z) => {
-        for (const yy of [y - 1, y + 1]) {
-          const id = this.at(x, yy, z);
-          if (id && !seen.has(id)) { seen.add(id); queue.push(this.bricks.get(id)!); }
-        }
+      const from = queue.pop()!, clip = PART[from.p].clip;
+      const reach = (id: number, sideways: boolean) => {
+        if (!id || seen.has(id)) return;
+        const b = this.bricks.get(id)!;
+        if (sideways && !clip && !PART[b.p].clip) return;
+        seen.add(id);
+        queue.push(b);
+      };
+      eachCell(from, (x, y, z) => {
+        reach(this.at(x, y - 1, z), false);
+        reach(this.at(x, y + 1, z), false);
+        for (const [i, k] of SIDES) reach(this.at(x + i, y, z + k), true);
       });
     }
     return new Set([...this.bricks.keys()].filter((id) => !seen.has(id)));

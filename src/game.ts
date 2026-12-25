@@ -7,18 +7,21 @@ import { Nub } from './render/nub';
 import { Rig } from './render/rig';
 import { Stage } from './render/stage';
 import { Audio, say } from './audio';
+import { starterTown } from './core/models';
 import { Input } from './input';
 import { BuildMode } from './modes/build';
+import { CopyMode } from './modes/copy';
 import { GuideMode } from './modes/guide';
 import { PlayMode } from './modes/play';
 import { UI } from './ui';
 
-export type Mode = 'home' | 'build' | 'guide' | 'play';
+export type Mode = 'home' | 'build' | 'copy' | 'guide' | 'play';
 
 /** Short tips, shown once each, at the moment they help. */
 const TIPS = {
   start: ['Tap the ground to snap a piece on!', 'Click the ground to snap a piece on!'],
   look: ['Drag to look around. Pinch to zoom!', 'Drag to look around. Scroll to zoom!'],
+  copy: ['Can you build this one? Tap the little model to see it bigger!', 'Can you build this one? Click the little model to see it bigger!'],
   guide: ['Tap the glowing spot to add the piece!', 'Click the glowing spot to add the piece!'],
   play: ['Find the golden gems! Use the stick to walk.', 'Find the golden gems! Walk with the arrow keys and jump with space.'],
   fix: ['Oops! Tap the magnet to snap it all back.', 'Oops! Press the magnet to snap it all back.'],
@@ -27,7 +30,10 @@ export type Tip = keyof typeof TIPS;
 
 export class Game {
   save = loadSave();
-  world = new World();
+  /** The bricks on the open world. */
+  private town = new World();
+  /** The bricks being built with: the open world, or the platform in "Copy a model". */
+  world = this.town;
   view = new BrickView();
   bits = new Bits();
   nub = new Nub();
@@ -38,6 +44,7 @@ export class Game {
   input: Input;
   build: BuildMode;
   guide: GuideMode;
+  copy: CopyMode;
   play: PlayMode;
   ui: UI;
   touch = matchMedia('(pointer: coarse)').matches;
@@ -57,15 +64,16 @@ export class Game {
     this.stage.scene.add(this.view.group, this.bits.mesh, this.nub.group);
     this.nub.group.visible = false;
     this.input = new Input(canvas, this.rig, {
-      aim: (x, y) => { if (this.mode === 'build') this.build.aim(x, y); },
+      aim: (x, y) => { if (this.building) this.build.aim(x, y); },
       leave: () => this.build.leave(),
       tap: (x, y) => {
-        if (this.mode === 'build') this.build.tap(x, y);
+        if (this.building) this.build.tap(x, y);
         else if (this.mode === 'guide') this.guide.tap(x, y);
       },
     });
     this.build = new BuildMode(this);
     this.guide = new GuideMode(this);
+    this.copy = new CopyMode(this);
     this.play = new PlayMode(this);
     this.ui = new UI(this);
     this.audio.sound = this.save.sound;
@@ -88,6 +96,10 @@ export class Game {
   }
 
   get current(): SavedWorld { return this.save.worlds.find((w) => w.id === this.save.current)!; }
+  /** True when pieces can be placed freely. */
+  get building() { return this.mode === 'build' || (this.mode === 'copy' && !this.copy.looking); }
+  /** Free builds have no goals, tips or stars. */
+  get isFree() { return this.mode !== 'copy' && !!this.current.free; }
   get stars() { return starsOf(this.save); }
 
   go(mode: Mode, model?: string) {
@@ -95,22 +107,37 @@ export class Game {
       this.build.exit();
       this.home = { yaw: this.rig.yaw, x: this.rig.target.x, z: this.rig.target.z, dist: this.rig.dist, pitch: this.rig.pitch };
     }
+    if (this.mode === 'copy') {
+      this.copy.back();
+      this.build.exit();
+      this.saveNow();
+      this.world = this.town;
+      this.stage.setTheme(this.current.theme, this.current.night);
+      this.view.show(this.world.bricks.values());
+    }
     if (this.mode === 'play') this.play.exit();
     if (this.mode === 'guide') { this.guide.exit(); this.view.show(this.world.bricks.values()); }
     const from = this.mode;
     this.mode = mode;
-    this.input.build = mode === 'build';
+    this.input.build = mode === 'build' || mode === 'copy';
     if (mode !== 'guide' && from !== 'build') {
       this.rig.yaw = this.home.yaw; this.rig.dist = this.home.dist; this.rig.pitch = this.home.pitch;
       this.rig.target.set(this.home.x, 0, this.home.z);
     }
     if (mode === 'home') { this.rig.target.set(24, 1, 20); this.rig.dist = 46; this.rig.pitch = 0.42; }
-    if (mode === 'build' || mode === 'home') this.build.enter();
+    if (mode === 'copy') {
+      this.copy.start(model!);
+      this.world = this.copy.world;
+      this.stage.setTheme(this.current.theme, false);
+      this.rig.target.set(24, 1, 24); this.rig.yaw = 0.6; this.rig.pitch = 0.62; this.rig.dist = 26;
+    }
+    if (mode === 'build' || mode === 'home' || mode === 'copy') this.build.enter();
     if (mode === 'guide') this.guide.start(model!);
     if (mode === 'play') this.play.enter();
     this.ui.show(mode);
     this.resize();
-    if (mode === 'build') this.learn('start');
+    if (mode === 'build' && !this.isFree) this.learn('start');
+    if (mode === 'copy') this.learn('copy');
     if (mode === 'guide') this.learn('guide');
     if (mode === 'play') this.learn('play');
   }
@@ -122,6 +149,7 @@ export class Game {
     this.world.clear();
     for (const b of unpack(w.bricks)) if (this.world.fits(b)) this.world.add(b);
     this.loaded = id;
+    if (!w.free) this.save.town = id;
     this.stage.setTheme(w.theme, w.night);
     if (this.mode === 'build' || this.mode === 'home') this.build.enter();
     this.home = { yaw: 0.6, x: 24, z: 24, dist: 40, pitch: 0.62 };
@@ -133,6 +161,26 @@ export class Game {
     this.save.worlds.push(w);
     this.openWorld(w.id);
     return true;
+  }
+  /** Free build: the child's own empty platform. It is made the first time, then kept. */
+  openFree() {
+    let w = this.current.free ? this.current : this.save.worlds.find((x) => x.free);
+    if (!w) {
+      w = { ...newWorld('meadow'), free: true };
+      this.save.worlds.push(w);
+    }
+    if (w.id !== this.save.current) this.openWorld(w.id);
+    this.go('build');
+  }
+  /** My town: a world with ideas and stars, and a starter town if every other one was thrown away. */
+  openTown() {
+    let w = this.current.free ? this.save.worlds.find((x) => x.id === this.save.town && !x.free) ?? this.save.worlds.find((x) => !x.free) : this.current;
+    if (!w) {
+      w = newWorld('meadow', starterTown());
+      this.save.worlds.push(w);
+    }
+    if (w.id !== this.save.current) this.openWorld(w.id);
+    this.go('build');
   }
   deleteWorld(id: string) {
     if (this.save.worlds.length < 2) return;
@@ -155,7 +203,8 @@ export class Game {
   saveNow() {
     clearTimeout(this.saving);
     if (this.loaded !== this.save.current) return;
-    this.current.bricks = pack(this.world.bricks.values());
+    this.current.bricks = pack(this.town.bricks.values());
+    if (this.mode === 'copy') this.copy.save();
     if (!writeSave(this.save)) this.ui.saveTrouble();
   }
 
@@ -195,9 +244,10 @@ export class Game {
     if (document.querySelector('dialog[open]') || this.mode === 'home') return;
     // Let Enter and Space press a focused button.
     if (el.tagName === 'BUTTON' && (e.key === 'Enter' || e.key === ' ') && el.matches(':focus-visible')) return;
+    if (this.copy.looking && down && (e.key === 'Escape' || e.key === 'Enter')) { this.copy.back(); return; }
     let used = false;
     if (this.mode === 'play') used = this.play.key(e, down);
-    else if (down && this.mode === 'build') used = this.build.key(e);
+    else if (down && this.building) used = this.build.key(e);
     else if (down && this.mode === 'guide') used = this.guide.key(e);
     if (!used && down && this.mode !== 'play') {
       const k = e.key.toLowerCase();
@@ -219,7 +269,7 @@ export class Game {
   step(dt: number) {
     this.time += dt;
     if (this.mode === 'home' && !this.bits.still) this.rig.yaw += dt * 0.05;
-    if (this.mode === 'build') this.build.update(this.time);
+    if (this.building) this.build.update(this.time);
     if (this.mode === 'guide') this.guide.update(this.time, dt);
     if (this.mode === 'play') this.play.update(this.time, dt);
     this.view.update(dt);

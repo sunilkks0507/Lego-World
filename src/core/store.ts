@@ -4,20 +4,28 @@ import { starterTown } from './models';
 
 export type ThemeId = 'meadow' | 'beach' | 'snow' | 'moon';
 /** Stored as [part, x, y, z, turn, colour, from a model]. */
-type Row = [string, number, number, number, number, number, 0 | 1];
+export type Row = [string, number, number, number, number, number, 0 | 1];
 
 export interface SavedWorld {
   id: string;
   theme: ThemeId;
   night: boolean;
+  /** A free build: an empty platform with no goals, tips or stars. */
+  free?: true;
   bricks: Row[];
 }
 export interface Save {
   v: 1;
   worlds: SavedWorld[];
   current: string;
+  /** The last world opened that was not a free build. */
+  town: string;
   ideas: string[];
   models: string[];
+  /** Models finished in "Copy a model". */
+  copied: string[];
+  /** Builds in progress in "Copy a model", by model id. */
+  copies: Record<string, Row[]>;
   gems: number;
   nub: { color: number; hat: number };
   sound: boolean;
@@ -43,7 +51,7 @@ export function newWorld(theme: ThemeId, bricks: Loose[] = []): SavedWorld {
 export function freshSave(): Save {
   const first = newWorld('meadow', starterTown());
   return {
-    v: 1, worlds: [first], current: first.id, ideas: [], models: [], gems: 0,
+    v: 1, worlds: [first], current: first.id, town: first.id, ideas: [], models: [], copied: [], copies: {}, gems: 0,
     nub: { color: 1, hat: 0 }, sound: true, music: true, voice: true, hints: [],
   };
 }
@@ -68,4 +76,4 @@ export function loadSave(): Save {
 export function writeSave(s: Save): boolean {
   try { localStorage.setItem(KEY, JSON.stringify(s)); return true; } catch { return false; }
 }
-export const starsOf = (s: Save) => s.ideas.length + s.models.length * 2 + s.gems;
+export const starsOf = (s: Save) => s.ideas.length + s.models.length * 2 + s.copied.length + s.gems;
