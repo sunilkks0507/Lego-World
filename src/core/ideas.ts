@@ -9,7 +9,7 @@ export interface Idea {
   goal: number;
   count: (own: Brick[]) => number;
 }
-const of = (...ids: string[]) => (own: Brick[]) => own.filter((b) => ids.includes(b.p)).length;
+const of = (...ids: string[]) => (own: Brick[]) => own.filter((b) => ids.includes(PART[b.p].base)).length;
 
 export const IDEAS: Idea[] = [
   { id: 'first', text: 'Snap on 5 pieces', icon: 'b22', goal: 5, count: (o) => o.length },

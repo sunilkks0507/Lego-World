@@ -2,10 +2,13 @@
 
 A brick-building game for children aged 5 and up. It runs in the browser on phones, tablets, laptops and desktop computers.
 
-- **Free build**: a completely empty platform and all 100 kinds of piece in 14 colours. No goals, tips or stars.
-- **Copy a model**: a small finished model sits in the corner of an empty platform. Zoom in to turn it around and look closely, then zoom out and carry on building.
-- **Guided builds**: 15 original models, from a duck to an airplane. Pick the right piece, then tap where it glows. Finished models can be placed in your own world.
-- **Explore**: walk around inside your world as Nub. Jump, bounce, find gems, and throw a ball at a wall. The magnet snaps everything back together.
+- **Free build**: a completely empty platform and all 115 kinds of piece in 14 colours. No goals, tips or stars.
+- **Copy a model**: a small finished model sits in the corner of an empty platform. Zoom in to turn it around with a drag, and get closer with the mouse wheel or a pinch. When you press Finished it shows what is different.
+- **Guided builds**: 30 original models in three levels, easy, medium and difficult. Finishing 3 easy models opens medium, and 4 medium models opens difficult. The big ones are split into named parts, and a build carries on where you stopped. Pick the right piece, then tap where it glows. Finished models can be placed in your own world.
+- **Move, size, mirror**: drag one piece or a whole build somewhere else, make doors, windows, roofs, walls and more bigger or smaller, and build both sides at once.
+- **My models**: keep a copy of anything you built and place it again with one tap.
+- **Explore**: walk around inside your world as Nub. Jump, bounce, find gems, open doors and switch on lamps. Throw a ball at a wall and the pieces tumble, pile up and can be hit again. The magnet snaps everything back together.
+- **Games**: knock down the tins with a small, big or bouncy ball, or drop marbles down a track you built.
 - **Drive it**: while exploring, Nub can hop into anything with wheels, wings, a sail or a steering wheel, and drive, fly or sail it. Your build goes back where it was when you leave.
 - **Build movie**: watch your build snap together again from the first piece to the last.
 - **Animal friends**: a puppy, kitten, bunny, duckling or baby dino follows Nub, rides along in anything you drive, and dances when it gets a snack. It is never hungry or sad.
@@ -15,7 +18,8 @@ A brick-building game for children aged 5 and up. It runs in the browser on phon
 - **Sticker book**: a sticker for every finished model, and a gold one for building it both guided and copied.
 - **Weather**: rain, snow, a rainbow, fireworks and night, in any world.
 - **My town**: a starter town to build on, with 12 gentle challenges. Stars unlock hats for Nub.
-- **Worlds**: up to 8 saved worlds, on a meadow, a beach, snow or the moon, by day or night.
+- **Visitors**: townsfolk come to My town with a wish, such as a red door, and move in when it comes true.
+- **Worlds**: up to 8 saved worlds, on a meadow, a beach, snow or the moon, by day or night. A world can be saved as a file and opened on another device.
 
 There are no adverts, accounts, chat or purchases, and the game sends nothing anywhere. Worlds are saved in the browser on the device. After the first visit it also opens without internet.
 
@@ -30,9 +34,12 @@ Snapton is an original game. It is not made by, or connected with, any toy compa
 | Look around | Drag with one finger | Drag, or Q and E |
 | Move and zoom | Two fingers | Right-drag and scroll wheel |
 | Turn / colour / undo | Buttons | R / C / Ctrl+Z |
+| Move a placed piece or build | Move button, then drag | M, then drag |
+| Size, mirror | Buttons | S or [ and ], I |
 | Walk, jump, throw | On-screen stick and buttons | Arrow keys or WASD, Space, F |
 | Hop in or out, fly up | Buttons | E, hold Space |
 | Give a snack | Button | G |
+| Lamp, marbles | Buttons | L, M |
 
 ## Run it
 
@@ -51,9 +58,9 @@ In the repository, open **Settings → Pages** and choose **GitHub Actions** as 
 
 ## Where things are
 
-- `src/core`: the rules, with no graphics. Pieces (`parts.ts`), the grid (`grid.ts`), models (`models.ts`), challenges (`ideas.ts`), saves (`store.ts`).
+- `src/core`: the rules, with no graphics. Pieces (`parts.ts`), the grid (`grid.ts`), models (`models.ts`, with the big ones in `bigmodels.ts`), levels (`levels.ts`), challenges (`ideas.ts`), visitors' wishes (`wishes.ts`), saves (`store.ts`) and world files (`backup.ts`).
 - `src/render`: shapes, scenery, camera and Nub.
-- `src/modes`: building (`build.ts`), copying a model (`copy.ts`), guided builds (`guide.ts`) exploring (`play.ts`), driving (`drive.ts`, with its rules in `src/core/vehicle.ts`) the animal friend (`friend.ts`), the build movie (`movie.ts`) and building together (`together.ts`, with its screen in `src/ui-pair.ts`).
+- `src/modes`: building (`build.ts`), copying a model (`copy.ts`), guided builds (`guide.ts`), exploring (`play.ts`), falling pieces and balls (`physics.ts`, which loads the Rapier engine in the background), knock-down games (`targets.ts`), driving (`drive.ts`, with its rules in `src/core/vehicle.ts`) the animal friend (`friend.ts`), the build movie (`movie.ts`) and building together (`together.ts`, with its screen in `src/ui-pair.ts`).
 
 Free build, Copy a model and My town all place pieces through `BuildMode`, so a change there reaches all three.
 - `src/ui.ts`, `src/input.ts`, `src/audio.ts`: screens, touch and mouse, and sound, which is all generated in code.

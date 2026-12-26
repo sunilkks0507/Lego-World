@@ -10,6 +10,23 @@ export interface PartGeometry {
   tint: THREE.BufferGeometry;
   fixed?: THREE.BufferGeometry;
   glow?: THREE.BufferGeometry;
+  /** Doors that move, each with its own layers. */
+  leaves?: Leaf[];
+}
+export interface Leaf {
+  tint?: THREE.BufferGeometry;
+  fixed?: THREE.BufferGeometry;
+  /** Where it hangs. A `swing` leaf turns around this point, and a `roll` leaf rolls up to this height. */
+  at: [x: number, y: number, z: number];
+  kind: 'swing' | 'roll';
+  /** Which way it swings. */
+  dir: 1 | -1;
+}
+/** Where a door leaf is when it is `open` by 0 to 1. */
+export function leafMatrix(l: Leaf, open: number, out = new THREE.Matrix4()): THREE.Matrix4 {
+  const [x, y, z] = l.at;
+  if (l.kind === 'roll') return out.makeScale(1, 1 - open * 0.72, 1).setPosition(x, y, z);
+  return out.makeRotationY(l.dir * -1.9 * open).setPosition(x, y, z);
 }
 type Geo = THREE.BufferGeometry;
 
@@ -163,8 +180,37 @@ function rod(a: [number, number, number], b: [number, number, number], r: number
 const ring = (r: number, t: number, x: number): Geo => move(new THREE.TorusGeometry(r, t, 8, 20).rotateY(Math.PI / 2), x, 0.5, 0);
 const lens = (r: number, x: number): Geo => along(r, 0.06, x, 0.5);
 
-function build(id: string): PartGeometry {
-  const { w, d, h } = PART[id];
+/** Grow a whole piece the same amount every way. */
+function grown(id: string): PartGeometry {
+  const p = PART[id], b = PART[p.base], from = geometryOf(p.base);
+  const grow = (g?: Geo) => g?.clone().scale(p.w / b.w, p.h / b.h, p.d / b.d);
+  return { tint: grow(from.tint)!, fixed: grow(from.fixed), glow: grow(from.glow) };
+}
+/** Bars that split a window into panes. */
+const bars = (x0: number, x1: number, y0: number, y1: number, nx: number, ny: number): Geo[] => [
+  ...Array.from({ length: nx }, (_, i) => move(softBox(0.09, y1 - y0, 0.3, 0.02), x0 + ((x1 - x0) * (i + 1)) / (nx + 1), y0, 0)),
+  ...Array.from({ length: ny }, (_, i) => move(softBox(x1 - x0, 0.09, 0.3, 0.02), 0, y0 + ((y1 - y0) * (i + 1)) / (ny + 1) - 0.045, 0)),
+];
+/** A door leaf that hangs at one side. `k` is 1 for the left hinge and -1 for the right one. */
+function doorLeaf(wide: number, tall: number, k: 1 | -1, x: number, z: number): Leaf {
+  const knob = Math.min(1.25, tall * 0.52);
+  return {
+    kind: 'swing', dir: k, at: [x, 0, z],
+    tint: merge([move(softBox(wide, tall, 0.1, 0.03), (k * wide) / 2, 0.06, 0), move(softBox(wide * 0.62, tall * 0.3, 0.13, 0.02), (k * wide) / 2, tall * 0.6, 0)]),
+    fixed: painted(ball(0.08, k * (wide - 0.18), knob, 0.09, 1), '#ffe08a'),
+  };
+}
+/** A gutter for marbles along x. Its floor goes from one height to another. */
+function gutter(len: number, y0: number, y1: number): Geo {
+  const wallAt = (z: number) => side([[-len / 2, 0], [len / 2, 0], [len / 2, y1 + 0.6], [-len / 2, y0 + 0.6]], 0.34, z);
+  return merge([side([[-len / 2, 0], [len / 2, 0], [len / 2, y1], [-len / 2, y0]], 1.4, 0), wallAt(0.82), wallAt(-0.82)]);
+}
+
+const PLAIN = new Set(['pyramid', 'dome', 'cone2', 'tree', 'pine', 'palm', 'bush', 'rock', 'mushroom', 'cactus', 'pumpkin', 'heart', 'star', 'gift', 'cloud']);
+
+function build(size: string): PartGeometry {
+  const { w, d, h, base: id } = PART[size];
+  if (size !== id && PLAIN.has(id)) return grown(size);
   const H = h / 2;
   const W = w - GAP, D = d - GAP;
   const wood = '#8f5a34';
@@ -187,45 +233,44 @@ function build(id: string): PartGeometry {
       return [0.98 * Math.cos(a), 0.05 + (H - 0.05) * Math.sin(a)];
     })], 28) };
     case 'door': {
-      const s = doorway(W, H, 0.76, 1.74);
-      // The leaf stands open, because Nub can walk through.
-      const leaf = softBox(1.3, 1.62, 0.1, 0.03);
-      leaf.translate(0.65, 0.06, 0);
-      leaf.rotateY(-1.9);
-      leaf.translate(-0.7, 0, 0.36);
-      const knob = ball(0.08, 1.12, 0.85, 0.09, 1);
-      knob.rotateY(-1.9);
-      knob.translate(-0.7, 0, 0.36);
-      return { tint: merge([front(s, D), leaf, ...studs(2, 1, H)]), fixed: painted(knob, '#ffe08a') };
+      const open = W / 2 - 0.23, top = H - 0.26, wide = 2 * open - 0.12, tall = top - 0.1;
+      // Wide doors have two leaves, so they never sweep across the whole room.
+      const leaves = w < 4 ? [doorLeaf(wide, tall, 1, -open + 0.06, 0.36)]
+        : [doorLeaf(wide / 2 - 0.02, tall, 1, -open + 0.06, 0.36), doorLeaf(wide / 2 - 0.02, tall, -1, open - 0.06, 0.36)];
+      return { tint: merge([front(doorway(W, H, open, top), D), ...studs(w, 1, H)]), leaves };
     }
-    case 'window': {
-      const s = rect(-W / 2, 0, W / 2, H);
-      s.holes.push(hole(-0.8, 0.16, 0.8, 0.86));
+    case 'window':
+    case 'tallwin': {
+      const s = rect(-W / 2, 0, W / 2, H), x = W / 2 - 0.19, y = H - 0.14;
+      s.holes.push(hole(-x, 0.16, x, y));
       return {
-        tint: merge([front(s, D), move(softBox(0.09, 0.72, 0.3, 0.02), 0, 0.15, 0), ...studs(2, 1, H)]),
-        fixed: painted(move(softBox(1.62, 0.72, 0.08, 0.01), 0, 0.15, 0), '#bfe8ff'),
+        tint: merge([front(s, D), ...bars(-x, x, 0.15, y, Math.ceil(w / 2), h <= 2 ? 0 : h <= 4 ? 1 : 2), ...studs(w, 1, H)]),
+        fixed: painted(move(softBox(2 * x + 0.02, y - 0.14, 0.08, 0.01), 0, 0.15, 0), GLASS),
       };
     }
     case 'arch': {
-      const s = new THREE.Shape();
-      s.moveTo(-W / 2, 0); s.lineTo(-1.01, 0); s.lineTo(-1.01, 0.72);
-      s.absellipse(0, 0.72, 1.01, 0.8, Math.PI, 0, true, 0);
-      s.lineTo(1.01, 0); s.lineTo(W / 2, 0); s.lineTo(W / 2, H); s.lineTo(-W / 2, H);
-      return { tint: merge([front(s, D), ...studs(4, 1, H)]) };
+      const s = new THREE.Shape(), r = w / 2 - 0.99, up = H - 1.28;
+      s.moveTo(-W / 2, 0); s.lineTo(-r, 0); s.lineTo(-r, up);
+      s.absellipse(0, up, r, 0.8, Math.PI, 0, true, 0);
+      s.lineTo(r, 0); s.lineTo(W / 2, 0); s.lineTo(W / 2, H); s.lineTo(-W / 2, H);
+      return { tint: merge([front(s, D), ...studs(w, 1, H)]) };
     }
     case 'fence': {
       const post = (x: number) => {
-        const s = rect(x - 0.16, 0, x + 0.16, 0.72);
-        s.setFromPoints([[x - 0.16, 0], [x + 0.16, 0], [x + 0.16, 0.74], [x, 0.96], [x - 0.16, 0.74]].map(([a, b]) => new THREE.Vector2(a, b)));
+        const s = new THREE.Shape([[x - 0.16, 0], [x + 0.16, 0], [x + 0.16, H - 0.26], [x, H - 0.04], [x - 0.16, H - 0.26]].map(([a, b]) => new THREE.Vector2(a, b)));
         return front(s, 0.18);
       };
-      return { tint: merge([softBox(W, 0.12, 0.6, 0.03), post(-0.72), post(-0.24), post(0.24), post(0.72), move(softBox(W, 0.13, 0.12, 0.03), 0, 0.28, -0.12), move(softBox(W, 0.13, 0.12, 0.03), 0, 0.56, -0.12)]) };
+      const posts = Array.from({ length: w * 2 }, (_, i) => post(-W / 2 + 0.25 + i * 0.4933));
+      return { tint: merge([softBox(W, 0.12, 0.6, 0.03), ...posts, ...[0.28, 0.56].map((k) => move(softBox(W, 0.13, 0.12, 0.03), 0, k * H, -0.12))]) };
     }
     case 'lamp':
+    case 'lampoff': {
+      const bulb = painted(move(softBox(0.66, 0.68, 0.66, 0.1), 0, 0.19, 0), id === 'lamp' ? '#ffe9a3' : '#8d8aa0');
       return {
         tint: merge([softBox(W, 0.2, D, 0.04), move(softBox(0.8, 0.12, 0.8, 0.04), 0, 0.86, 0), ...studs(1, 1, 0.98 - 0.02)]),
-        glow: painted(move(softBox(0.66, 0.68, 0.66, 0.1), 0, 0.19, 0), '#ffe9a3'),
+        ...(id === 'lamp' ? { glow: bulb } : { fixed: bulb }),
       };
+    }
     case 'tree': return {
       tint: merge([ball(0.92, 0, 1.75, 0), ball(0.62, 0.36, 2.32, 0.1), ball(0.55, -0.42, 2.12, -0.2)]),
       fixed: painted(tube(0.24, 1.2, 10), wood),
@@ -275,7 +320,7 @@ function build(id: string): PartGeometry {
     }
     // ----- Bricks and plates -----
     case 'corner': return { tint: merge([slab([[-W / 2, D / 2], [-W / 2, -D / 2], [W / 2, -D / 2], [W / 2, -0.01], [-0.01, -0.01], [-0.01, D / 2]], H), ...[[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5]].map(([x, z]) => move(stud(), x, H, z))]) };
-    case 'pillar': return { tint: merge([tube(0.4, H), tube(0.48, 0.24), move(tube(0.48, 0.24), 0, H - 0.24, 0), ...studs(1, 1, H)]) };
+    case 'pillar': { const r = w / 2; return { tint: merge([tube(r - 0.1, H), tube(r - 0.02, 0.24), move(tube(r - 0.02, 0.24), 0, H - 0.24, 0), ...studs(w, d, H)]) }; }
     case 'quarter': {
       const arc = Array.from({ length: 10 }, (_, i): [number, number] => {
         const t = (i / 9) * (Math.PI / 2);
@@ -290,7 +335,7 @@ function build(id: string): PartGeometry {
     // ----- Roofs and curves -----
     case 'gentle': return { tint: profile([[-D / 2, 0], [D / 2, 0], [D / 2, 0.14], [-D / 2 + 0.2, H], [-D / 2, H]], w) };
     case 'steep': return { tint: profile([[-D / 2, 0], [D / 2, 0], [D / 2, 0.2], [-D / 2 + 0.3, H], [-D / 2, H]], w) };
-    case 'inv': return { tint: merge([profile([[-D / 2, 0], [-0.05, 0], [D / 2, H - 0.45], [D / 2, H], [-D / 2, H]], w), ...studs(2, 2, H)]) };
+    case 'inv': return { tint: merge([profile([[-D / 2, 0], [-D / 2 + 0.95, 0], [D / 2, H - 0.45], [D / 2, H], [-D / 2, H]], w), ...studs(w, d, H)]) };
     case 'curve2':
     case 'curve4': return { tint: profile([[-D / 2, 0], [D / 2, 0], ...Array.from({ length: 9 }, (_, i): [number, number] => {
       const t = (i / 8) * (Math.PI / 2);
@@ -305,29 +350,19 @@ function build(id: string): PartGeometry {
 
     // ----- Windows and doors -----
     case 'garage': {
-      const s = doorway(W, H, 1.74, 1.74);
-      // Rolled part of the way up, so Nub can walk in.
-      const slats = [0, 1, 2].map((i) => painted(move(softBox(3.44, 0.17, 0.16, 0.03), 0, 1.2 + i * 0.18, 0), '#e8ebf2'));
-      return { tint: merge([front(s, D), ...studs(4, 1, H)]), fixed: mergePainted(slats) };
-    }
-    case 'tallwin': {
-      const s = rect(-W / 2, 0, W / 2, H);
-      s.holes.push(hole(-0.8, 0.16, 0.8, 1.84));
-      return {
-        tint: merge([front(s, D), move(softBox(0.09, 1.7, 0.3, 0.02), 0, 0.15, 0), move(softBox(1.62, 0.09, 0.3, 0.02), 0, 1, 0), ...studs(2, 1, H)]),
-        fixed: painted(move(softBox(1.62, 1.7, 0.08, 0.01), 0, 0.15, 0), '#bfe8ff'),
-      };
+      const open = W / 2 - 0.25, top = H - 0.26, n = Math.round(top / 0.3);
+      const slats = Array.from({ length: n }, (_, i) => move(softBox(2 * open - 0.04, top / n - 0.03, 0.16, 0.03), 0, (i * top) / n - top, 0));
+      return { tint: merge([front(doorway(W, H, open, top), D), ...studs(w, 1, H)]), leaves: [{ kind: 'roll', dir: 1, at: [0, top, 0], fixed: painted(merge(slats), '#e8ebf2') }] };
     }
     case 'porthole': {
-      const s = rect(-W / 2, 0, W / 2, H);
+      const s = rect(-W / 2, 0, W / 2, H), r = w / 2 - 0.3;
       const ring = new THREE.Path();
-      ring.absarc(0, 1, 0.7, 0, Math.PI * 2, true);
+      ring.absarc(0, H / 2, r, 0, Math.PI * 2, true);
       s.holes.push(ring);
-      return { tint: merge([front(s, D), ...studs(2, 1, H)]), fixed: painted(disc(0.73, 0.1, 0, 0, 1), '#bfe8ff') };
+      return { tint: merge([front(s, D), ...studs(w, 1, H)]), fixed: painted(disc(r + 0.03, 0.1, 0, 0, H / 2), GLASS) };
     }
-    case 'stairs': return { tint: merge([0, 1, 2, 3].map((z) => move(softBox(W, (4 - z) / 2, 1, 0.04), 0, 0, z - 1.5))) };
-    case 'chimney': return { tint: merge([softBox(0.78, 0.86, 0.78, 0.05), move(softBox(W, 0.2, D, 0.04), 0, 0.74, 0)]), fixed: painted(move(softBox(0.56, 0.05, 0.56, 0.01), 0, 0.93, 0), '#34343f') };
-
+    case 'stairs': return { tint: merge(Array.from({ length: h }, (_, z) => move(softBox(W, (h - z) / 2, 1, 0.04), 0, 0, z + 0.5 - d / 2))) };
+    case 'chimney': return { tint: merge([softBox(W - 0.2, H - 0.14, D - 0.2, 0.05), move(softBox(W, 0.2, D, 0.04), 0, H - 0.26, 0)]), fixed: painted(move(softBox(W - 0.42, 0.05, D - 0.42, 0.01), 0, H - 0.07, 0), '#34343f') };
     // ----- Wheels -----
     case 'wheel1': return {
       tint: merge([disc(0.2, D * 0.7, 0, 0, 0.42), move(softBox(0.6, 0.14, 0.6, 0.03), 0, 0.86, 0)]),
@@ -481,6 +516,49 @@ function build(id: string): PartGeometry {
       fixed: painted(rod([0, 0.7, 0], [0.12, 0.98, 0.04], 0.09), '#4c8a3b'),
     };
     case 'log': return { tint: merge([along(0.46, 3.9, 0, 0.48), rod([0.6, 0.6, 0], [0.9, 0.98, 0.2], 0.12)]), fixed: painted(merge([along(0.36, 0.05, 1.96, 0.48), along(0.36, 0.05, -1.96, 0.48)]), '#f0cf9a') };
+
+    // ----- Furniture -----
+    case 'bed': return {
+      tint: merge([move(softBox(1.9, 0.34, 2.9, 0.12), 0, 0.62, 0.45), move(softBox(W, 1.4, 0.2, 0.06), 0, 0, -D / 2 + 0.1)]),
+      fixed: mergePainted([painted(merge([move(softBox(W, 0.42, D, 0.06), 0, 0.12, 0), ...[-1, 1].flatMap((x) => [-1, 1].map((z) => move(softBox(0.22, 0.2, 0.22, 0.03), x * 0.84, 0, z * 1.8)))]), '#b98252'), painted(move(softBox(1.84, 0.26, 3.6, 0.1), 0, 0.5, 0.08), '#fffaf0'), painted(move(softBox(1.4, 0.28, 0.72, 0.12), 0, 0.72, -1.38), '#ffffff')]),
+    };
+    case 'table': return { tint: move(softBox(W, 0.2, D, 0.06), 0, 0.8, 0), fixed: painted(merge([-1, 1].flatMap((x) => [-1, 1].map((z) => move(softBox(0.24, 0.82, 0.24, 0.04), x * 1.76, 0, z * 0.76)))), '#b98252') };
+    case 'chair': return { tint: merge([move(softBox(0.86, 0.16, 0.86, 0.04), 0, 0.62, 0), move(softBox(0.86, 0.72, 0.14, 0.04), 0, 0.76, -0.36)]), fixed: painted(merge([-1, 1].flatMap((x) => [-1, 1].map((z) => move(softBox(0.14, 0.64, 0.14, 0.02), x * 0.34, 0, z * 0.34)))), '#b98252') };
+    case 'sofa': return {
+      tint: merge([move(softBox(W, 0.6, D, 0.1), 0, 0.08, 0), move(softBox(W, 0.86, 0.5, 0.14), 0, 0.6, -0.72), ...[-1, 1].map((x) => move(softBox(0.44, 0.5, 1.7, 0.12), x * 1.75, 0.62, 0.1))]),
+      fixed: painted(merge([-1, 1].map((x) => move(softBox(1.44, 0.24, 1.3, 0.09), x * 0.75, 0.66, 0.26))), '#fff3df'),
+    };
+    case 'cupboard': return { tint: softBox(W, H, D, 0.06), fixed: mergePainted([painted(merge([-1, 1].map((x) => move(softBox(0.84, H - 0.34, 0.07, 0.02), x * 0.46, 0.17, D / 2))), '#fff6e6'), painted(merge([-1, 1].map((x) => ball(0.08, x * 0.16, H * 0.5, D / 2 + 0.09, 1))), '#e0a33a')]) };
+    case 'cooker': return {
+      tint: merge([softBox(W, 1.0, D, 0.05), move(softBox(W, 0.44, 0.14, 0.04), 0, 0.98, -0.41)]),
+      fixed: mergePainted([painted(merge([move(softBox(1.4, 0.5, 0.06, 0.02), 0, 0.14, D / 2), ...[-1, 1].map((x) => move(tube(0.3, 0.06, 16), x * 0.45, 0.99, 0.06))]), '#34343f'), painted(merge([...[-0.6, -0.2, 0.2, 0.6].map((x) => disc(0.08, 0.08, D / 2 + 0.02, x, 0.82)), move(softBox(1.2, 0.07, 0.1, 0.02), 0, 0.66, D / 2 + 0.05)]), '#e8ebf2')]),
+    };
+    case 'bath': return {
+      tint: merge([move(softBox(W, 0.22, D, 0.08), 0, 0, 0), ...[-1, 1].map((z) => move(softBox(W, 0.86, 0.24, 0.08), 0, 0.12, z * 0.86)), ...[-1, 1].map((x) => move(softBox(0.24, 0.86, D, 0.08), x * 1.86, 0.12, 0))]),
+      fixed: mergePainted([painted(move(softBox(3.5, 0.5, 1.5, 0.04), 0, 0.2, 0), '#8fdcff'), painted(merge([[-1, 0.2, 0.2], [-0.6, -0.3, 0.26], [-0.2, 0.3, 0.18], [0.3, -0.1, 0.24], [-1.3, -0.2, 0.17]].map(([x, z, r]) => ball(r, x, 0.72, z, 1))), '#ffffff'), painted(merge([rod([1.8, 0.9, 0], [1.8, 1.0, 0], 0.09), rod([1.8, 0.98, 0], [1.4, 0.98, 0], 0.07)]), '#c4cbd8')]),
+    };
+    case 'tv': return {
+      tint: merge([move(softBox(W, 1.12, 0.24, 0.06), 0, 0.34, 0), softBox(1.0, 0.1, 0.7, 0.03), softBox(0.24, 0.4, 0.2, 0.03)]),
+      fixed: mergePainted([painted(move(softBox(1.74, 0.88, 0.05, 0.01), 0, 0.46, 0.12), '#6fd0ff'), painted(ball(0.17, 0.5, 1.08, 0.1, 1).scale(1, 1, 1), '#ffd84a'), painted(move(softBox(1.74, 0.26, 0.06, 0.01), 0, 0.46, 0.125), '#6cc65a')]),
+    };
+    case 'rug': return { tint: softBox(W, 0.12, D, 0.04), fixed: painted(merge([move(tube(1.3, 0.05, 28), 0, 0.1, 0), ...[-1, 1].map((x) => move(softBox(0.16, 0.05, D - 0.3, 0.01), x * 1.7, 0.1, 0))]), '#fff3df') };
+
+    // ----- Marble run. A track's floor is 0.4 high, and a slide starts one brick higher. -----
+    case 'mtrack': return { tint: gutter(W, 0.4, 0.4) };
+    case 'mslide': return { tint: gutter(W, 1.4, 0.4) };
+    case 'mbend': {
+      const arc = Array.from({ length: 11 }, (_, i): [number, number] => { const a = (i / 10) * (Math.PI / 2); return [-1 + 1.62 * Math.sin(a), 1 - 1.62 * Math.cos(a)]; });
+      const post = Array.from({ length: 7 }, (_, i): [number, number] => { const a = (i / 6) * (Math.PI / 2); return [-1 + 0.36 * Math.sin(a), 1 - 0.36 * Math.cos(a)]; });
+      return { tint: merge([softBox(W, 0.4, D, 0.04), slab([...arc, [0.99, 0.99], [0.99, -0.99], [-0.99, -0.99]], 1), slab([[-0.99, 0.99], ...post], 1)]) };
+    }
+    case 'mstart': return {
+      tint: merge([softBox(W, 1.4, D, 0.05), ...[-1, 1].map((z) => move(softBox(W, 1.2, 0.34, 0.04), 0, 1.36, z * 0.82)), move(softBox(0.34, 1.2, D, 0.04), -0.82, 1.36, 0), move(softBox(W, 0.2, D, 0.05), 0, 2.4, 0), move(lathe([[0.45, 0], [0.55, 0], [0.92, 0.4], [0.8, 0.4], [0.45, 0]]), 0, 2.56, 0)]),
+      fixed: mergePainted([painted(ball(0.32, -0.1, 1.76, 0, 2), '#ffcb1f'), painted(merge([move(tube(0.45, 0.05, 16), 0, 2.58, 0)]), '#34343f')]),
+    };
+    case 'mbell': return {
+      tint: merge([softBox(W, 0.4, D, 0.04), ...[-1, 1].map((z) => move(softBox(0.36, 1.9, 0.26, 0.04), 0.3, 0, z * 0.86)), move(softBox(0.36, 0.22, D, 0.04), 0.3, 1.76, 0), move(softBox(0.24, 1, D, 0.04), 0.87, 0, 0)]),
+      fixed: painted(merge([move(lathe([[0, 0.62], [0.16, 0.6], [0.26, 0.4], [0.34, 0.12], [0.46, 0], [0, 0]], 18), 0.3, 1.1, 0), ball(0.1, 0.3, 1.06, 0, 1)]), '#ffcb1f'),
+    };
 
     // ----- Faces, friends and surprises -----
     case 'music': case 'music4': {

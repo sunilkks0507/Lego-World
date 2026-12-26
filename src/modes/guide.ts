@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import { SIZE, World, footprint, type Loose } from '../core/grid';
+import { SIZE, World, boundsOf, footprint, type Loose } from '../core/grid';
 import { MODEL, stepsOf, type Model } from '../core/models';
 import { PART } from '../core/parts';
 import { COLOR3, basePoint, looseMeshes } from '../render/bricks';
 import type { Game } from '../game';
 
-interface Target { b: Loose; mesh: THREE.Group; mats: THREE.MeshStandardMaterial[]; box: THREE.Box3; frame: THREE.LineSegments }
+interface Target { b: Loose; i: number; mesh: THREE.Group; mats: THREE.MeshStandardMaterial[]; box: THREE.Box3; frame: THREE.LineSegments }
 
 const edges = new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1));
 const gold = new THREE.LineBasicMaterial({ color: '#ff8a00', depthTest: false, transparent: true });
@@ -19,22 +19,28 @@ export class GuideMode {
   held = '';
   done = 0;
   finished = false;
+  /** Which pieces of this step are placed. */
+  private got: number[] = [];
+  private part = -1;
   private world = new World();
   private targets: Target[] = [];
   private spin = 0;
 
-  constructor(private g: Game) {}
+  /** The glowing spots, kept together so the close-up can hide them. */
+  private spots = new THREE.Group();
+
+  constructor(private g: Game) { g.stage.scene.add(this.spots); }
+
+  /** See the finished model up close. */
+  look() { if (!this.finished) this.g.viewer.look(this.model, [this.g.view.group, this.spots]); }
 
   start(id: string) {
     this.model = MODEL[id];
-    let w = 0, d = 0;
-    for (const b of this.model.bricks) {
-      const [bw, bd] = footprint(PART[b.p], b.r);
-      w = Math.max(w, b.x + bw); d = Math.max(d, b.z + bd);
-    }
+    const { w, d } = boundsOf(this.model.bricks);
     const ox = Math.round((SIZE - w) / 2), oz = Math.round((SIZE - d) / 2);
     this.steps = stepsOf(this.model).map((s) => s.map((b) => ({ ...b, x: b.x + ox, z: b.z + oz })));
     this.step = this.done = 0;
+    this.part = -1;
     this.finished = false;
     this.spin = 0;
     this.world.clear();
@@ -44,9 +50,30 @@ export class GuideMode {
     rig.target.set(ox + w / 2, 0.8, oz + d / 2);
     rig.yaw = 0.55; rig.pitch = 0.6;
     rig.dist = 8 + Math.max(w, d) * 1.6;
+    this.resume();
     this.show();
   }
-  exit() { this.clearTargets(); }
+  /** Put back what was built the last time. */
+  private resume() {
+    const kept = this.g.save.guides[this.model.id];
+    this.got = [];
+    if (!kept || !this.steps[kept.step] || !Array.isArray(kept.got)) return;
+    const add = (b: Loose) => { this.g.view.add(this.world.add(b)); this.done++; };
+    for (const s of this.steps.slice(0, kept.step)) s.forEach(add);
+    this.step = kept.step;
+    this.got = kept.got.filter((i) => this.steps[this.step][i]);
+    if (this.got.length >= this.steps[this.step].length) this.got = [];
+    for (const i of this.got) add(this.steps[this.step][i]);
+  }
+  /** Take it all apart and begin with the first piece. */
+  again() {
+    delete this.g.save.guides[this.model.id];
+    this.g.saveSoon();
+    this.start(this.model.id);
+  }
+  /** The name of the part being built, for models that have parts. */
+  get partName() { return this.model.parts?.[this.part]?.name ?? ''; }
+  exit() { this.g.viewer.back(); this.clearTargets(); }
 
   get total() { return this.model.bricks.length; }
   /** What is still needed in this step, grouped by piece and colour. */
@@ -63,11 +90,13 @@ export class GuideMode {
     for (const t of this.targets) this.drop(t);
     this.targets = [];
   }
-  private drop(t: Target) { this.g.stage.scene.remove(t.mesh, t.frame); for (const m of t.mats) m.dispose(); }
+  private drop(t: Target) { this.spots.remove(t.mesh, t.frame); for (const m of t.mats) m.dispose(); }
 
   private show() {
     this.clearTargets();
-    for (const b of this.steps[this.step]) {
+    this.lookAtPart();
+    for (const [i, b] of this.steps[this.step].entries()) {
+      if (this.got.includes(i)) continue;
       const tint = new THREE.MeshStandardMaterial({ color: COLOR3[b.c], emissive: COLOR3[b.c], emissiveIntensity: 0.3, transparent: true, depthTest: false });
       const fixed = new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, depthTest: false });
       const mesh = looseMeshes([b], { tint: () => tint, fixed: () => fixed, glow: () => fixed });
@@ -79,12 +108,37 @@ export class GuideMode {
       box.getCenter(frame.position);
       box.getSize(frame.scale);
       frame.renderOrder = 3;
-      this.g.stage.scene.add(mesh, frame);
-      this.targets.push({ b, mesh, mats: [tint, fixed], box, frame });
+      this.spots.add(mesh, frame);
+      this.targets.push({ b, i, mesh, mats: [tint, fixed], box, frame });
     }
     this.held = kindOf(this.targets[0].b);
     this.g.rig.target.y = 0.8 + this.steps[this.step][0].y * 0.36;
     this.g.ui.guide();
+  }
+
+  /** Bring the part that is being built into view, and say what it is when it is a new one. */
+  private lookAtPart() {
+    const { parts } = this.model;
+    if (!parts) return;
+    // Everything before this step, whichever of its pieces are placed.
+    let at = this.steps.slice(0, this.step).reduce((n, s) => n + s.length, 0), i = 0, from = 0;
+    while (at >= parts[i].count) { at -= parts[i].count; from += parts[i++].count; }
+    if (i === this.part) return;
+    const began = this.part >= 0;
+    this.part = i;
+    const box = new THREE.Box3(), all = this.steps.flat().slice(from, from + parts[i].count);
+    for (const b of all) {
+      const [w, d] = footprint(PART[b.p], b.r);
+      box.expandByPoint(new THREE.Vector3(b.x, 0, b.z)).expandByPoint(new THREE.Vector3(b.x + w, 0, b.z + d));
+    }
+    const rig = this.g.rig, size = box.getSize(new THREE.Vector3());
+    rig.target.x = (box.min.x + box.max.x) / 2;
+    rig.target.z = (box.min.z + box.max.z) / 2;
+    rig.dist = Math.min(46, 11 + Math.max(size.x, size.z) * 1.35);
+    if (began) {
+      this.g.audio.play('star');
+      this.g.hint(`Well done! Next: ${parts[i].name.replace(/^The /, 'the ').replace(/^(A|All|Two|Four) /, (s) => s.toLowerCase())}!`);
+    }
   }
 
   pick(kind: string) { this.held = kind; this.g.audio.play('tap'); this.g.ui.guide(); }
@@ -123,6 +177,10 @@ export class GuideMode {
     this.drop(t);
     this.targets.splice(this.targets.indexOf(t), 1);
     this.done++;
+    this.got.push(t.i);
+    if (!this.targets.length) this.got = [];
+    this.g.save.guides[this.model.id] = { step: this.targets.length ? this.step : this.step + 1, got: this.got };
+    this.g.saveSoon();
     if (!this.targets.length) {
       if (++this.step >= this.steps.length) return this.finish();
       this.show();
@@ -134,14 +192,22 @@ export class GuideMode {
 
   private finish() {
     this.finished = true;
+    delete this.g.save.guides[this.model.id];
     const first = !this.g.save.models.includes(this.model.id);
     if (first) this.g.save.models.push(this.model.id);
     this.g.saveSoon();
     this.g.celebrate();
     this.g.stage.setLamps([...this.world.bricks.values()].filter((b) => b.p === 'lamp').map((b) => basePoint(b)));
+    if (this.model.parts) {
+      // Step back to see the whole thing.
+      const { w, d } = boundsOf(this.model.bricks);
+      this.g.rig.target.set(SIZE / 2, 0, SIZE / 2);
+      this.g.rig.dist = Math.min(56, 12 + Math.max(w, d) * 1.5);
+    }
     this.g.rig.target.y = 1 + this.steps[this.steps.length - 1][0].y * 0.2;
     this.g.ui.guide();
-    setTimeout(() => { if (this.g.mode === 'guide' && this.finished) this.g.ui.win(this.model, first); }, 1700);
+    const m = this.model;
+    setTimeout(() => { if (this.g.mode === 'guide' && this.finished && this.model === m) this.g.ui.win(m, first); }, 1700);
   }
 
   key(e: KeyboardEvent): boolean {

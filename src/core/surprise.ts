@@ -2,7 +2,7 @@ import { COLORS, PARTS, type Group } from './parts';
 
 export interface Surprise { p: string; c: number }
 /** One piece from each row, so the three always make something together. */
-const MIX: Group[][] = [['bricks', 'plates', 'roofs'], ['house', 'wheels', 'vehicles'], ['nature', 'fun']];
+const MIX: Group[][] = [['bricks', 'plates', 'roofs'], ['house', 'home', 'wheels', 'vehicles'], ['nature', 'fun']];
 
 /** Three random pieces in three different colours. */
 export function openSurprise(rnd: () => number = Math.random): Surprise[] {
@@ -11,6 +11,6 @@ export function openSurprise(rnd: () => number = Math.random): Surprise[] {
   return MIX.map((groups) => {
     const group = pick(groups);
     const [c] = colors.splice(Math.floor(rnd() * colors.length), 1);
-    return { p: pick(PARTS.filter((x) => x.group === group)).id, c };
+    return { p: pick(PARTS.filter((x) => x.group === group && !x.hidden)).id, c };
   });
 }

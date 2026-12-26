@@ -326,7 +326,7 @@ export class Stage {
     nub.visible = was;
     nub.position.copy(pos);
     nub.rotation.y = turn;
-    home?.add(nub);
+    if (home) home.add(nub); else this.thumbs.remove(nub);
   }
 
   /** Render the picture scene in a corner of the main canvas, then copy it out before it is seen. */

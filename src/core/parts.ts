@@ -1,5 +1,5 @@
 /** Every piece in the toy box. Sizes are in studs (w, d) and half-bricks (h). */
-export type Group = 'bricks' | 'plates' | 'roofs' | 'house' | 'wheels' | 'vehicles' | 'nature' | 'fun';
+export type Group = 'bricks' | 'plates' | 'roofs' | 'house' | 'home' | 'wheels' | 'vehicles' | 'nature' | 'marble' | 'fun';
 
 export interface Part {
   id: string;
@@ -14,10 +14,17 @@ export interface Part {
   feel?: 'pass' | 'bounce' | 'music';
   /** Holds on sideways as well as above and below, like a wheel on the side of a car. */
   clip?: boolean;
+  /** The part this one is a size of. Its own id for the size it comes in. */
+  base: string;
+  /** Not offered in the tray, like a lamp that is switched off. */
+  hidden?: boolean;
+  /** How it looks in a mirror held across x: its rotation `r` becomes `flip - r`. `twin` is the part to use instead. */
+  flip: number;
+  twin?: string;
 }
 
 const p = (id: string, name: string, group: Group, w: number, d: number, h: number, more: Partial<Part> = {}): Part =>
-  ({ id, name, group, w, d, h, ...more });
+  ({ id, name, group, w, d, h, base: id, flip: group === 'wheels' || group === 'vehicles' ? 2 : 0, ...more });
 
 export const PARTS: Part[] = [
   // Basic bricks
@@ -30,11 +37,11 @@ export const PARTS: Part[] = [
   p('b23', '6 brick', 'bricks', 3, 2, 2),
   p('b24', '8 brick', 'bricks', 4, 2, 2),
   p('b44', 'Giant brick', 'bricks', 4, 4, 2),
-  p('corner', 'Corner brick', 'bricks', 2, 2, 2, { mask: (x, _y, z) => x === 0 || z === 0 }),
+  p('corner', 'Corner brick', 'bricks', 2, 2, 2, { flip: 3, mask: (x, _y, z) => x === 0 || z === 0 }),
   p('round', 'Round brick', 'bricks', 1, 1, 2),
   p('pillar', 'Pillar', 'bricks', 1, 1, 6),
   p('drum', 'Big round brick', 'bricks', 2, 2, 2),
-  p('quarter', 'Round corner', 'bricks', 2, 2, 2),
+  p('quarter', 'Round corner', 'bricks', 2, 2, 2, { flip: 3 }),
 
   // Flat plates
   p('p11', 'Tiny plate', 'plates', 1, 1, 1),
@@ -75,6 +82,18 @@ export const PARTS: Part[] = [
   p('fence', 'Fence', 'house', 2, 1, 2),
   p('chimney', 'Chimney', 'house', 1, 1, 2),
   p('lamp', 'Lamp', 'house', 1, 1, 2),
+  p('lampoff', 'Lamp', 'house', 1, 1, 2, { hidden: true }),
+
+  // Furniture. The front of each one faces +z.
+  p('bed', 'Bed', 'home', 2, 4, 3, { feel: 'bounce' }),
+  p('table', 'Table', 'home', 4, 2, 2),
+  p('chair', 'Chair', 'home', 1, 1, 3),
+  p('sofa', 'Sofa', 'home', 4, 2, 3),
+  p('cupboard', 'Cupboard', 'home', 2, 1, 5),
+  p('cooker', 'Cooker', 'home', 2, 1, 3),
+  p('bath', 'Bath', 'home', 4, 2, 2),
+  p('tv', 'Television', 'home', 2, 1, 3),
+  p('rug', 'Rug', 'home', 4, 4, 1),
 
   // Wheels. They roll towards the front of the vehicle parts below.
   p('wheel', 'Wheel', 'wheels', 2, 1, 2, { clip: true }),
@@ -94,8 +113,8 @@ export const PARTS: Part[] = [
   p('siren', 'Siren', 'vehicles', 1, 1, 2),
   p('exhaust', 'Exhaust pipe', 'vehicles', 2, 1, 2, { clip: true }),
   p('nose', 'Nose', 'vehicles', 2, 2, 4, { clip: true }),
-  p('wingl', 'Left wing', 'vehicles', 3, 6, 1, { clip: true }),
-  p('wingr', 'Right wing', 'vehicles', 3, 6, 1, { clip: true }),
+  p('wingl', 'Left wing', 'vehicles', 3, 6, 1, { clip: true, twin: 'wingr' }),
+  p('wingr', 'Right wing', 'vehicles', 3, 6, 1, { clip: true, twin: 'wingl' }),
   p('tail', 'Tail', 'vehicles', 3, 2, 4),
   p('jet', 'Jet engine', 'vehicles', 3, 1, 2, { clip: true }),
   p('prop', 'Propeller', 'vehicles', 1, 3, 6, { clip: true, feel: 'pass' }),
@@ -122,13 +141,20 @@ export const PARTS: Part[] = [
   p('log', 'Log', 'nature', 4, 1, 2),
   p('rock', 'Rock', 'nature', 2, 2, 2),
 
+  // Marble run. Marbles roll towards +x.
+  p('mstart', 'Marble starter', 'marble', 2, 2, 6, { flip: 2 }),
+  p('mslide', 'Marble slide', 'marble', 4, 2, 4, { flip: 2, mask: (x, y) => y < 5 - x }),
+  p('mtrack', 'Marble track', 'marble', 4, 2, 2, { flip: 2 }),
+  p('mbend', 'Marble bend', 'marble', 2, 2, 2, { flip: 1 }),
+  p('mbell', 'Marble bell', 'marble', 2, 2, 4, { flip: 2 }),
+
   // Faces, friends and surprises
   p('music', 'Music tile', 'fun', 2, 2, 1, { feel: 'music' }),
   p('music4', 'Long music tile', 'fun', 4, 2, 1, { feel: 'music' }),
   p('eye', 'Eye', 'fun', 1, 1, 2),
   p('smile', 'Smile', 'fun', 2, 1, 2),
   p('friend', 'Little friend', 'fun', 1, 1, 3),
-  p('pup', 'Puppy', 'fun', 2, 1, 3),
+  p('pup', 'Puppy', 'fun', 2, 1, 3, { flip: 2 }),
   p('spring', 'Bouncy pad', 'fun', 2, 2, 1, { feel: 'bounce' }),
   p('flag', 'Flag', 'fun', 1, 1, 4, { feel: 'pass' }),
   p('heart', 'Heart', 'fun', 2, 1, 4),
@@ -137,7 +163,83 @@ export const PARTS: Part[] = [
   p('cloud', 'Cloud', 'fun', 4, 2, 3),
 ];
 
+/** The sizes a piece can be, in studs and half-bricks. `sets` are the steps of Bigger and Smaller. */
+export interface Sizes {
+  sets: [w: number, h: number][];
+  ws: number[];
+  hs: number[];
+  /** Depth that goes with a width and height. */
+  d: (w: number, h: number) => number;
+}
+const wall = (sets: [number, number][], ws: number[], hs: number[]): Sizes => ({ sets, ws, hs, d: () => 1 });
+/** Grows the same amount every way, so it only has Bigger and Smaller. */
+const whole = (w: number, d: number, h: number, ...by: number[]): Sizes =>
+  ({ sets: [1, ...by].map((k) => [w * k, h * k]), ws: [], hs: [], d: (W) => Math.round((d * W) / w) });
+const roof = (w: number, deep = 1): Sizes => ({ sets: [[w, 2], [w * 2, 4], [Math.min(8, w * 3), 6]], ws: [1, 2, 3, 4, 6, 8], hs: [2, 4, 6], d: (_w, h) => h * deep });
+
+const SIZES: Record<string, Sizes> = {
+  door: wall([[2, 4], [3, 6], [4, 8]], [2, 3, 4], [4, 6, 8]),
+  garage: wall([[4, 4], [6, 6], [8, 8]], [4, 6, 8], [4, 6, 8]),
+  window: wall([[2, 2], [4, 4], [6, 6]], [2, 3, 4, 6], [2, 4, 6]),
+  tallwin: wall([[2, 4], [3, 6], [4, 8]], [2, 3, 4], [4, 6, 8]),
+  porthole: { ...wall([[2, 4], [3, 6], [4, 8]], [], []) },
+  arch: wall([[4, 4], [6, 6], [8, 8]], [4, 6, 8], [4, 6, 8]),
+  fence: wall([[2, 2], [4, 3], [6, 4]], [2, 4, 6], [2, 3, 4]),
+  stairs: { sets: [[2, 4], [3, 6], [4, 8]], ws: [2, 3, 4], hs: [4, 6, 8], d: (_w, h) => h },
+  chimney: { sets: [[1, 2], [2, 4]], ws: [1, 2], hs: [2, 4, 6], d: (w) => w },
+  pillar: { sets: [[1, 6], [2, 12]], ws: [1, 2], hs: [6, 8, 10, 12], d: (w) => w },
+  slope1: roof(1), slope2: roof(2), slope4: roof(4), curve2: roof(2), curve4: roof(4), ridge: roof(2),
+  gentle: { sets: [[2, 2], [4, 4]], ws: [1, 2, 3, 4, 6, 8], hs: [2, 4], d: (_w, h) => h * 2 },
+  steep: { sets: [[2, 4], [4, 8]], ws: [1, 2, 3, 4, 6, 8], hs: [4, 8], d: (_w, h) => h / 2 },
+  inv: { sets: [[2, 2], [4, 4]], ws: [1, 2, 3, 4, 6, 8], hs: [2, 4], d: (_w, h) => h },
+  pyramid: whole(2, 2, 2, 2, 3), dome: whole(2, 2, 2, 2, 3), cone2: whole(2, 2, 4, 1.5, 2),
+  tree: whole(2, 2, 6, 1.5, 2), pine: whole(2, 2, 6, 1.5, 2), palm: whole(2, 2, 8, 1.5, 2), bush: whole(2, 2, 2, 2), rock: whole(2, 2, 2, 2, 3),
+  mushroom: whole(1, 1, 2, 2, 3), cactus: whole(2, 1, 4, 2), pumpkin: whole(2, 2, 2, 2),
+  heart: whole(2, 1, 4, 2), star: whole(2, 1, 4, 2), gift: whole(2, 2, 4, 1.5, 2), cloud: whole(4, 2, 3, 2),
+};
+
 export const PART = Object.fromEntries(PARTS.map((x) => [x.id, x])) as Record<string, Part>;
+
+const sizedId = (base: string, w: number, d: number, h: number) => {
+  const b = PART[base];
+  return b.w === w && b.d === d && b.h === h ? base : `${base}~${w}x${d}x${h}`;
+};
+/** The shape a bigger piece fills, for the ones that are not solid boxes. */
+const sizedMask = (base: string, w: number, d: number, h: number): Part['mask'] => {
+  // An arch keeps thin legs, however wide it is.
+  if (base === 'arch') return (x, y) => x === 0 || x === w - 1 || y >= h - 1;
+  if (base === 'stairs') return (_x, y, z) => y <= h - 1 - z;
+  if (base === 'inv') return (_x, y, z) => z <= Math.floor((y * d) / h);
+  return undefined;
+};
+// Every size is a piece of its own, so placing, saving, driving and challenges need no special cases.
+for (const [base, s] of Object.entries(SIZES)) {
+  const b = PART[base];
+  const all = [...s.sets, ...s.ws.flatMap((w) => s.hs.map((h): [number, number] => [w, h]))];
+  for (const [w, h] of all) {
+    const d = s.d(w, h), id = sizedId(base, w, d, h);
+    PART[id] ??= { ...b, id, w, d, h, base, mask: sizedMask(base, w, d, h) };
+  }
+}
+
+export type Resize = 'bigger' | 'smaller' | 'wider' | 'taller';
+/** The piece one step bigger, smaller, wider or taller. Null when there is none. Wider and taller start again after the last one. */
+export function resize(id: string, how: Resize): string | null {
+  const p = PART[id], s = p && SIZES[p.base];
+  if (!s) return null;
+  const to = (w: number, h: number) => { const next = sizedId(p.base, w, s.d(w, h), h); return next === id ? null : next; };
+  if (how === 'wider' || how === 'taller') {
+    const list = how === 'wider' ? s.ws : s.hs, now = how === 'wider' ? p.w : p.h;
+    if (list.length < 2) return null;
+    const next = list.find((v) => v > now) ?? list[0];
+    return how === 'wider' ? to(next, p.h) : to(p.w, next);
+  }
+  const area = (w: number, h: number) => w * h;
+  const next = how === 'bigger' ? s.sets.find(([w, h]) => area(w, h) > area(p.w, p.h) && w >= p.w && h >= p.h)
+    : [...s.sets].reverse().find(([w, h]) => area(w, h) < area(p.w, p.h) && w <= p.w && h <= p.h);
+  return next ? to(...next) : null;
+}
+export const canResize = (id: string): boolean => !!SIZES[PART[id]?.base];
 
 export const COLORS: { name: string; hex: string }[] = [
   { name: 'Tomato', hex: '#f0413a' },

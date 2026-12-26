@@ -13,6 +13,7 @@ export interface Vehicle {
 
 const FLIES = new Set(['wingl', 'wingr', 'prop', 'rotor', 'jet']);
 const isWheel = (b: Brick) => PART[b.p].group === 'wheels';
+const isFence = (b: Brick) => (PART[b.p].base) === 'fence';
 /** A build can be driven once it has one of these. A steering wheel makes anything go. */
 export const drives = (b: Brick) => isWheel(b) || FLIES.has(b.p) || b.p === 'sail' || b.p === 'steer';
 
@@ -39,6 +40,9 @@ export function vehicleFrom(world: World, start: Brick): Vehicle | null {
   return { kind, bricks: list, front: votes.indexOf(Math.max(...votes)), x: x0, y: y0, z: z0, w: x1 - x0, h: y1 - y0, d: z1 - z0 };
 }
 
+/** The whole build a piece belongs to, for keeping a copy of it. Null if it is too big. */
+export const buildAt = (world: World, start: Brick): Brick[] | null => collect(world, start, true);
+
 /** Follow studs and clips from piece to piece. `loose` also follows any bricks side by side at one height. */
 function collect(world: World, start: Brick, loose: boolean): Brick[] | null {
   const seen = new Set([start.id]), list = [start];
@@ -60,7 +64,9 @@ function collect(world: World, start: Brick, loose: boolean): Brick[] | null {
     // Wheels rest on roads and floors without being joined to them.
     join(up, (b) => !isWheel(b));
     if (!isWheel(from)) join(down, () => true);
-    join(beside, (b) => clipped(world, from) || clipped(world, b) || alongside(b, from, loose));
+    // A car on a bridge often touches the railing. That does not make the bridge part of the car.
+    const railing = (b: Brick) => !loose && isFence(from) !== isFence(b);
+    join(beside, (b) => !railing(b) && (clipped(world, from) || clipped(world, b) || alongside(b, from, loose)));
     if (list.length > MAX_PIECES) return null;
   }
   return list;
