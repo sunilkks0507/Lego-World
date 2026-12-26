@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { COLORS, PART, canResize, noteOf, resize, type Resize } from '../core/parts';
+import { COLORS, PART, canResize, noteOf, resize, tipped, TIPS, type Resize } from '../core/parts';
 import { MAX_BRICKS, SIZE, TOP, boundsOf, footprint, groupPiece, mirrorOf, singlePiece, type Brick, type Hit, type Loose, type Piece } from '../core/grid';
 import { IDEAS } from '../core/ideas';
 import { WISHES, granted, type Wish } from '../core/wishes';
@@ -29,12 +29,14 @@ export class BuildMode {
   held = 'b24';
   color = 0;
   turn = 0;
+  /** Which side the piece in hand lies on. */
+  tip = 0;
   /** The piece picked with the Size tool. */
   chosen = 0;
   /** With the Move tool: move one piece, or the whole build it belongs to. */
   whole = false;
   /** Pieces picked up by the Move tool. They are out of the world until they are put down. */
-  carry: { bricks: Brick[]; turn: number } | null = null;
+  carry: { bricks: Brick[]; turn: number; tip: number } | null = null;
   /** Everything placed on one side also appears on the other. */
   mirror = false;
   private undoList: Change[] = [];
@@ -47,6 +49,9 @@ export class BuildMode {
   private glass = new THREE.Mesh(new THREE.PlaneGeometry(SIZE, 14).rotateY(Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#dff6ff', transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false }));
   private pointer: { x: number; y: number } | null = null;
   private cursor: { x: number; z: number } | null = null;
+  /** Where the piece in hand was last seen, and whether to keep showing it there while a button is pressed. */
+  private last: { x: number; z: number } | null = null;
+  private peek = false;
 
   /** Told after every change, so a tray can keep up. */
   onChange?: () => void;
@@ -74,7 +79,9 @@ export class BuildMode {
     this.redoList = [];
     this.g.view.show(this.g.world.bricks.values());
     this.lamps();
-    this.chosen = 0;
+    this.chosen = this.tip = 0;
+    this.last = null;
+    this.peek = false;
     if (this.g.mode !== 'home') this.glass.visible = this.mirror;
   }
   exit() { this.putBack(); this.leave(); this.cursor = null; this.chosen = 0; this.warn.visible = this.frame.visible = this.glass.visible = false; }
@@ -92,9 +99,12 @@ export class BuildMode {
   get canRedo() { return this.redoList.length > 0; }
 
   private piece(): Piece {
-    if (this.carry) return groupPiece(this.carry.bricks, this.carry.turn);
+    if (this.carry) {
+      const { bricks, turn, tip } = this.carry;
+      return groupPiece(tip ? bricks.map((b) => ({ ...b, p: tipped(b.p, PART[b.p].tip + tip) })) : bricks, turn);
+    }
     const whole = this.group(this.held);
-    return whole ? groupPiece(whole, this.turn) : singlePiece(this.held, this.turn, this.color);
+    return whole ? groupPiece(whole, this.turn) : singlePiece(tipped(this.held, this.tip), this.turn, this.color);
   }
   /** The pieces of a ready-made model or of one of the child's own. */
   group(held: string): Loose[] | undefined {
@@ -103,14 +113,19 @@ export class BuildMode {
     return undefined;
   }
 
-  pick(held: string) { this.putBack(); this.held = held; this.chosen = 0; this.tool = 'build'; this.refresh(); }
+  pick(held: string) {
+    this.putBack();
+    if (PART[held]?.base !== (PART[this.held]?.base ?? '')) this.tip = 0;
+    this.held = held; this.chosen = 0; this.peek = false; this.tool = 'build'; this.refresh();
+  }
   setTool(t: Tool) {
     this.putBack();
     this.tool = t;
     if (t === 'move') this.g.learn('move');
     this.chosen = 0;
+    this.peek = false;
     this.warn.visible = false;
-    if (t === 'size') this.g.learn('size');
+    if (t === 'size') this.g.learn('change');
     this.refresh();
   }
 
@@ -121,7 +136,7 @@ export class BuildMode {
     if (!all) { this.g.audio.play('no'); this.g.hint('This build is too big to carry in one go. Try one piece at a time.'); return false; }
     const other = this.mirror && !this.whole ? this.twinOf(b) : undefined;
     this.twinUp = other;
-    this.carry = { bricks: all, turn: 0 };
+    this.carry = { bricks: all, turn: 0, tip: 0 };
     for (const x of other ? [...all, other] : all) this.take(x.id);
     this.ghostKey = '';
     this.g.audio.play('pop');
@@ -140,7 +155,7 @@ export class BuildMode {
     if (back.every((b) => world.fits(b))) for (const b of back) this.put(b);
     else {
       const piece = groupPiece(this.carry.bricks, 0), o = cornerOf(this.carry.bricks);
-      const at = world.settle(piece, { x: o.x, y: o.y, z: o.z, n: [0, 1, 0], px: o.x + piece.w / 2, pz: o.z + piece.d / 2, dist: 0 });
+      const at = world.settle(piece, { x: o.x, y: o.y, z: o.z, n: [0, 1, 0], py: o.y + 1, px: o.x + piece.w / 2, pz: o.z + piece.d / 2, dist: 0 });
       if (at) for (const b of piece.items) this.put({ ...b, x: b.x + at.x, y: b.y + at.y, z: b.z + at.z });
     }
     this.carry = null;
@@ -186,28 +201,39 @@ export class BuildMode {
     if (!next) return this.g.audio.play('no');
     if (this.tool === 'build') {
       this.held = next;
+      this.peek = true;
       this.g.audio.play('turn');
-    } else if (!this.regrow(this.g.world.bricks.get(this.chosen)!, next)) return;
+    } else {
+      const b = this.g.world.bricks.get(this.chosen)!;
+      if (!this.reshape(b, [{ p: next, r: b.r }])) return;
+    }
     this.refresh();
     this.g.ui.build();
   }
-  /** Change the size of a piece where it stands. It says no, and shows why, when something is in the way. */
-  private regrow(b: Brick, p: string): boolean {
-    const { world } = this.g, [ow, od] = footprint(PART[b.p], b.r), [w, d] = footprint(PART[p], b.r);
+  /**
+   * Turn a piece, tip it or change its size where it stands, in the first of these ways that has room.
+   * It says no, and shows why, when something is in the way.
+   */
+  private reshape(b: Brick, ways: { p: string; r: number }[]): boolean {
+    const { world } = this.g, [ow, od] = footprint(PART[b.p], b.r);
     // Grow around the middle first, then towards whichever side has room.
     const spread = (from: number, to: number) => Array.from({ length: Math.abs(to - from) + 1 }, (_, i) => -i * Math.sign(to - from)).sort((x, y) => Math.abs(x - (from - to) / 2) - Math.abs(y - (from - to) / 2));
     world.remove(b.id);
     let at: Loose | undefined;
-    for (const dx of spread(ow, w)) for (const dz of spread(od, d)) {
-      const { id: _, ...o } = b, to = { ...o, p, x: b.x + dx, z: b.z + dz };
-      if (!at && world.fits(to) && world.connected(to)) at = to;
+    for (const way of ways) {
+      const [w, d] = footprint(PART[way.p], way.r), { id: _, ...o } = b;
+      for (const dx of spread(ow, w)) for (const dz of spread(od, d)) {
+        const to = { ...o, ...way, x: b.x + dx, z: b.z + dz };
+        if (!at && world.fits(to) && world.connected(to)) at = to;
+      }
     }
     let wall: Brick | undefined;
+    const [{ p, r }] = ways, [w, d] = footprint(PART[p], r);
     if (!at) for (let y = b.y; y < b.y + PART[p].h && !wall; y++) for (let x = b.x; x < b.x + w && !wall; x++) for (let z = b.z; z < b.z + d && !wall; z++) wall = world.brickAt(x, y, z);
     world.add(b);
     if (!at) {
       this.g.audio.play('no');
-      this.g.hint('There is no room to grow! Take away the pieces that are in the way.');
+      this.g.hint(`There is no room ${ways.length > 1 ? 'to turn' : 'to grow'}! Take away the pieces that are in the way.`);
       if (wall) {
         const [bw, bd] = footprint(PART[wall.p], wall.r);
         this.box(this.warn, wall.x, wall.y, wall.z, bw, PART[wall.p].h, bd);
@@ -226,15 +252,50 @@ export class BuildMode {
     if (PART[this.held]?.feel === 'music') this.g.audio.tune(noteOf(c));
     this.refresh();
   }
-  rotate() { if (this.carry) this.carry.turn = (this.carry.turn + 1) & 3; else this.turn = (this.turn + 1) & 3; this.g.audio.play('turn'); this.refresh(); }
+  /** Turn the piece in hand, the one being carried, or the one picked with the Change tool. */
+  rotate() { this.spin(false); }
+  /** Tip a piece onto its next side. */
+  tipOver() { this.spin(true); }
+  /** Whole builds and models can turn, but they always stand up. */
+  get canTip() { return this.carry ? this.carry.bricks.length === 1 : this.tool !== 'build' || !!PART[this.held]; }
+  private spin(over: boolean) {
+    const { audio } = this.g, step = over ? { tip: 1, turn: 0 } : { tip: 0, turn: 1 };
+    if (over && !this.canTip) { audio.play('no'); this.g.hint('A whole build always stands up. Tip one piece at a time.'); return; }
+    if (this.carry) {
+      this.carry.turn = (this.carry.turn + step.turn) & 3;
+      this.carry.tip = (this.carry.tip + step.tip) % TIPS;
+    } else if (this.tool === 'build') {
+      this.turn = (this.turn + step.turn) & 3;
+      this.tip = (this.tip + step.tip) % TIPS;
+      this.peek = true;
+    } else {
+      const b = this.tool === 'size' && this.g.world.bricks.get(this.chosen);
+      if (!b) {
+        // Nothing is picked yet, so ask which piece.
+        audio.play('tap');
+        if (this.tool !== 'size') this.setTool('size');
+        this.g.hint(this.g.touch ? 'Tap the piece you want to turn!' : 'Click the piece you want to turn!');
+        this.g.ui.build();
+        this.onChange?.();
+        return;
+      }
+      const { tip } = PART[b.p];
+      if (this.reshape(b, over ? [1, 2, 3, 4, 5].map((k) => ({ p: tipped(b.p, tip + k), r: b.r })) : [1, 2, 3].map((k) => ({ p: b.p, r: (b.r + k) & 3 })))) audio.play('turn');
+      this.refresh();
+      this.g.ui.build();
+      return;
+    }
+    audio.play('turn');
+    this.refresh();
+  }
 
   private hit(): Hit | null {
     if (this.pointer) return this.eye.castAt(this.pointer.x, this.pointer.y);
-    if (this.cursor) return this.g.world.cast(this.cursor.x + 0.5, TOP, this.cursor.z + 0.5, 0, -1, 0);
-    return null;
+    const at = this.cursor ?? (this.peek && this.tool === 'build' ? this.last ?? { x: Math.round(this.eye.rig.target.x), z: Math.round(this.eye.rig.target.z) } : null);
+    return at && this.g.world.cast(at.x + 0.5, TOP, at.z + 0.5, 0, -1, 0);
   }
 
-  aim(x: number, y: number) { this.pointer = { x, y }; this.cursor = null; this.refresh(); }
+  aim(x: number, y: number) { this.pointer = { x, y }; this.cursor = null; this.peek = false; this.refresh(); }
   leave() {
     this.pointer = null;
     if (this.cursor) return;
@@ -250,7 +311,7 @@ export class BuildMode {
     const hit = this.hit();
     if (!hit) {
       // On a touch screen there is no pointer to follow, so it hovers over its old place.
-      if (this.carry) { const o = cornerOf(this.carry.bricks), piece = this.piece(); this.hover(piece, { x: o.x, y: o.y + 1, z: o.z }, `up${this.carry.turn}`); }
+      if (this.carry) { const o = cornerOf(this.carry.bricks), piece = this.piece(); this.hover(piece, { x: o.x, y: o.y + 1, z: o.z }, `up${this.carry.turn}|${this.carry.tip}`); }
       return;
     }
     if (this.tool !== 'build' && !this.carry) {
@@ -264,7 +325,8 @@ export class BuildMode {
     const piece = this.piece();
     const at = this.g.world.settle(piece, hit);
     if (!at) return;
-    const key = this.carry ? `carry${this.carry.turn}` : `${this.held}|${this.turn}|${this.color}`;
+    if (this.pointer) this.last = { x: hit.x, z: hit.z };
+    const key = this.carry ? `carry${this.carry.turn}|${this.carry.tip}` : `${this.held}|${this.turn}|${this.tip}|${this.color}`;
     this.hover(piece, at, key);
     if (this.mirror && (!this.carry || this.twinUp)) {
       const key2 = `${key}|${at.x}|${at.y}|${at.z}`;
@@ -275,7 +337,7 @@ export class BuildMode {
       }
       this.twin.visible = true;
     }
-    if (this.cursor || this.carry) { this.frameBox(at.x, at.y, at.z, piece.w, piece.h, piece.d); }
+    if (this.cursor || this.carry || this.peek) { this.frameBox(at.x, at.y, at.z, piece.w, piece.h, piece.d); }
   }
   /** Show the see-through pieces somewhere. */
   private hover(piece: Piece, at: { x: number; y: number; z: number }, key: string) {
@@ -339,9 +401,10 @@ export class BuildMode {
       audio.play('paint');
       if (PART[b.p].feel === 'music') audio.tune(noteOf(this.color));
     } else if (this.tool === 'size') {
+      // Tapping the same piece again turns it.
+      if (this.chosen === b.id) { this.rotate(); return; }
       this.chosen = b.id;
-      audio.play(canResize(b.p) ? 'tap' : 'no');
-      if (!canResize(b.p)) this.g.hint('This piece only comes in one size. Try a door, a window or a roof!');
+      audio.play('tap');
       this.g.ui.build();
     } else if (this.tool === 'stamp') this.keep(b);
     else if (this.lift(b) && this.g.touch) this.g.learn('drop');
@@ -420,7 +483,7 @@ export class BuildMode {
   }
 
   lamps() {
-    this.g.stage.setLamps([...this.g.world.bricks.values()].filter((b) => b.p === 'lamp').map((b) => basePoint(b)));
+    this.g.stage.setLamps([...this.g.world.bricks.values()].filter((b) => PART[b.p].base === 'lamp').map((b) => basePoint(b)));
   }
   private changed() {
     this.g.copy.changed();
@@ -491,6 +554,7 @@ export class BuildMode {
     if (k === 'escape' && this.carry) { this.putBack(); this.refresh(); return true; }
     switch (k) {
       case 'r': this.rotate(); return true;
+      case 't': this.tipOver(); return true;
       case 'b': this.setTool('build'); break;
       case 'm': this.setTool('move'); break;
       case 'p': this.setTool('paint'); break;

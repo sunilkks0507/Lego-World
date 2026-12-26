@@ -1,4 +1,4 @@
-import { PART, type Part } from './parts';
+import { PART, tipped, type Part } from './parts';
 
 /** A placed piece. x/z are studs, y is half-bricks, r is quarter turns, c is a colour index. */
 export interface Brick {
@@ -25,6 +25,8 @@ export interface Hit {
   n: [number, number, number];
   /** Exact point on the surface. */
   px: number;
+  /** Height, in half-bricks. */
+  py: number;
   pz: number;
   dist: number;
 }
@@ -66,10 +68,30 @@ export function singlePiece(p: string, r: number, c: number): Piece {
   return { items: [{ p, x: 0, y: 0, z: 0, r, c }], w, d, h: PART[p].h };
 }
 
+/** Where a piece's own x, y and z point once it is tipped and turned, as three rows of a matrix. */
+type Way = number[][];
+const times = (a: Way, b: Way): Way => a.map((row) => [0, 1, 2].map((j) => row[0] * b[0][j] + row[1] * b[1][j] + row[2] * b[2][j]));
+const COS = [1, 0, -1, 0], SIN = [0, 1, 0, -1];
+const turned = (r: number): Way => [[COS[r & 3], 0, SIN[r & 3]], [0, 1, 0], [-SIN[r & 3], 0, COS[r & 3]]];
+/** The turn that lays a piece on each of its sides. */
+export const LEAN: Way[] = [
+  [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+  [[1, 0, 0], [0, 0, -1], [0, 1, 0]],
+  [[1, 0, 0], [0, -1, 0], [0, 0, -1]],
+  [[1, 0, 0], [0, 0, 1], [0, -1, 0]],
+  [[0, -1, 0], [1, 0, 0], [0, 0, 1]],
+  [[0, 1, 0], [-1, 0, 0], [0, 0, 1]],
+];
+const wayOf = (tip: number, r: number) => times(turned(r), LEAN[tip]);
+const WAYS = new Map(LEAN.flatMap((_, tip) => [0, 1, 2, 3].map((r) => [wayOf(tip, r).join(), { tip, r }] as const)));
+
 /** Where a piece goes in a mirror that stands across the middle of the island. */
 export function mirrorOf<T extends Loose>(b: T): T {
   const part = PART[b.p], [w] = footprint(part, b.r);
-  return { ...b, p: part.twin ?? b.p, x: SIZE - b.x - w, r: (part.flip - b.r) & 3 };
+  // In a mirror every x is the other way round. What the piece itself looks like in a mirror is a turn by `flip`.
+  const seen = wayOf(part.tip, b.r).map((row, i) => row.map((v, j) => ((i === 0) !== (j === 0) ? -v : v)));
+  const { tip, r } = WAYS.get(times(seen, turned(part.flip)).map((row) => row.map((v) => v + 0)).join())!;
+  return { ...b, p: tipped(part.twin ?? b.p, tip), x: SIZE - b.x - w, r };
 }
 
 /** The size of a group of pieces that starts at 0,0. */
@@ -193,7 +215,7 @@ export class World {
       if (under || this.at(cell[0], cell[1], cell[2])) {
         const n: [number, number, number] = [0, 0, 0];
         n[axis] = -step[axis];
-        return { x: cell[0], y: cell[1], z: cell[2], n, px: ox + dx * t, pz: oz + dz * t, dist: t };
+        return { x: cell[0], y: cell[1], z: cell[2], n, px: ox + dx * t, py: (oy + dy * t) * 2, pz: oz + dz * t, dist: t };
       }
       axis = tMax[0] < tMax[1] ? (tMax[0] < tMax[2] ? 0 : 2) : tMax[1] < tMax[2] ? 1 : 2;
       t = tMax[axis];
@@ -218,8 +240,11 @@ export class World {
     else if (ny === 0) {
       const b = this.brickAt(hit.x, hit.y, hit.z);
       y = b?.y ?? hit.y;
-      // Clip-on pieces line up with the middle of the piece they are clipped to.
-      if (b && piece.items.length === 1 && PART[piece.items[0].p].clip) y += Math.round((PART[b.p].h - piece.h) / 2);
+      // Clip-on pieces line up with the middle, the bottom or the top of the piece they are clipped to, whichever is pointed at.
+      if (b && piece.items.length === 1 && PART[piece.items[0].p].clip) {
+        const room = PART[b.p].h - piece.h, off = (dy: number) => Math.abs(b.y + dy + piece.h / 2 - hit.py);
+        y += [Math.round(room / 2), 0, room].reduce((best, dy) => (off(dy) < off(best) - 0.01 ? dy : best));
+      }
     }
     y = Math.max(0, y);
 

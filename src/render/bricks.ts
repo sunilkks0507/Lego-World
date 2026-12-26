@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { COLORS, PART } from '../core/parts';
-import { footprint, type Brick, type Loose } from '../core/grid';
+import { LEAN, footprint, type Brick, type Loose } from '../core/grid';
 import { geometryOf, leafMatrix, type Leaf } from './geometry';
 
 export const COLOR3 = COLORS.map((c) => new THREE.Color(c.hex));
@@ -21,7 +21,7 @@ function sheetsOf(p: string): Sheet[] {
   return out;
 }
 /** Doors stand open while building, so it is easy to see that they are doors. */
-const AJAR = 0.75;
+const ajar = (p: string) => (PART[p].tip ? 0 : 0.75);
 
 const UP = new THREE.Vector3(0, 1, 0);
 const ONE = new THREE.Vector3(1, 1, 1);
@@ -35,7 +35,19 @@ export function basePoint(b: Loose, out = new THREE.Vector3()): THREE.Vector3 {
 }
 export function matrixOf(b: Loose, out = new THREE.Matrix4(), lift = 0, scale = ONE): THREE.Matrix4 {
   basePoint(b, v).y += lift;
-  return out.compose(v, q.setFromAxisAngle(UP, (b.r * Math.PI) / 2), scale);
+  out.compose(v, q.setFromAxisAngle(UP, (b.r * Math.PI) / 2), scale);
+  return PART[b.p].tip ? out.multiply(tiltOf(b.p)) : out;
+}
+const tilts = new Map<string, THREE.Matrix4>();
+/** Lays a piece on its side, so that it stands on the middle of its space again with its underside against the edge. */
+export function tiltOf(id: string): THREE.Matrix4 {
+  let m = tilts.get(id);
+  if (m) return m;
+  const p = PART[id], L = LEAN[p.tip];
+  const [x, y, z] = [[0, 0, 0], [0, p.h / 4, -p.d / 2], [0, p.h / 2, 0], [0, p.h / 4, p.d / 2], [p.w / 2, p.h / 4, 0], [-p.w / 2, p.h / 4, 0]][p.tip];
+  m = new THREE.Matrix4().set(L[0][0], L[0][1], L[0][2], x, L[1][0], L[1][1], L[1][2], y, L[2][0], L[2][1], L[2][2], z, 0, 0, 0, 1);
+  tilts.set(id, m);
+  return m;
 }
 
 interface Batch {
@@ -102,7 +114,7 @@ export class BrickView {
     if (!s) return;
     for (const mesh of this.batches.get(s.p)!.meshes) {
       const leaf = mesh.userData.leaf as Leaf | undefined;
-      mesh.setMatrixAt(s.i, leaf ? this.tmp.multiplyMatrices(m, leafMatrix(leaf, this.doors.get(id) ?? AJAR, this.tmp2)) : m);
+      mesh.setMatrixAt(s.i, leaf ? this.tmp.multiplyMatrices(m, leafMatrix(leaf, this.doors.get(id) ?? ajar(s.p), this.tmp2)) : m);
       mesh.instanceMatrix.needsUpdate = true;
     }
     this.dirty = true;
@@ -166,7 +178,7 @@ export function looseMeshes(items: Loose[], mats?: Partial<Record<Layer, (c: num
       const mesh = new THREE.Mesh(geo, mats?.[l]?.(b.c) ?? (l === 'tint' ? solid(b.c) : MAT[l]));
       mesh.matrixAutoUpdate = false;
       matrixOf(b, mesh.matrix);
-      if (leaf) mesh.matrix.multiply(leafMatrix(leaf, AJAR));
+      if (leaf) mesh.matrix.multiply(leafMatrix(leaf, ajar(b.p)));
       g.add(mesh);
     }
   }

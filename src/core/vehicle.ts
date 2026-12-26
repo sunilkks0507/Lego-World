@@ -36,7 +36,7 @@ export function vehicleFrom(world: World, start: Brick): Vehicle | null {
   const kind: Kind = list.some((b) => FLIES.has(b.p)) ? 'plane' : list.some(isWheel) ? 'car' : 'boat';
   // Seats, lights and wings say which way is forward. Wheels alone only say which way it rolls.
   const votes = [0, 0, 0, 0];
-  for (const b of list) votes[b.r] += PART[b.p].group === 'vehicles' ? 10 : isWheel(b) ? 1 : 0;
+  for (const b of list) votes[b.r] += PART[b.p].tip ? 0 : PART[b.p].group === 'vehicles' ? 10 : isWheel(b) ? 1 : 0;
   return { kind, bricks: list, front: votes.indexOf(Math.max(...votes)), x: x0, y: y0, z: z0, w: x1 - x0, h: y1 - y0, d: z1 - z0 };
 }
 

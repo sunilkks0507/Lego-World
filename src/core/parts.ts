@@ -21,10 +21,12 @@ export interface Part {
   /** How it looks in a mirror held across x: its rotation `r` becomes `flip - r`. `twin` is the part to use instead. */
   flip: number;
   twin?: string;
+  /** Which side it lies on: 0 is the way it comes, 2 is upside down. See `tipped`. */
+  tip: number;
 }
 
 const p = (id: string, name: string, group: Group, w: number, d: number, h: number, more: Partial<Part> = {}): Part =>
-  ({ id, name, group, w, d, h, base: id, flip: group === 'wheels' || group === 'vehicles' ? 2 : 0, ...more });
+  ({ id, name, group, w, d, h, base: id, tip: 0, flip: group === 'wheels' || group === 'vehicles' ? 2 : 0, ...more });
 
 export const PARTS: Part[] = [
   // Basic bricks
@@ -222,12 +224,42 @@ for (const [base, s] of Object.entries(SIZES)) {
   }
 }
 
+/**
+ * A piece can lie on any of its six sides: 1 leans forward (its top faces +z), 2 is upside down, 3 leans back,
+ * 4 and 5 lie on the left and right side. Turning comes on top of that, which makes 24 ways to place a piece.
+ */
+export const TIPS = 6;
+export const flat = (id: string): string => id.split('^')[0];
+export const tipped = (id: string, tip: number): string => (tip % TIPS ? `${flat(id)}^${tip % TIPS}` : flat(id));
+
+/** The same piece lying on another side. A stud is as wide as two half-bricks are high, so thin pieces leave a little gap on top. */
+function lay(b: Part, tip: number): Part {
+  const thick = Math.ceil(b.h / 2), side = tip > 3;
+  const w = side ? thick : b.w, d = side || tip === 2 ? b.d : thick, h = tip === 2 ? b.h : (side ? b.w : b.d) * 2;
+  /** Is any part of the piece in this cell, when it stands the normal way? */
+  const has = (x: number, z: number, k: number) => [2 * k, 2 * k + 1].some((y) => y < b.h && b.mask!(x, y, z));
+  const mask: Part['mask'] = b.mask && ((x, y, z) => {
+    const up = y >> 1;
+    switch (tip) {
+      case 1: return has(x, b.d - 1 - up, z);
+      case 2: return b.mask!(x, b.h - 1 - y, b.d - 1 - z);
+      case 3: return has(x, up, d - 1 - z);
+      case 4: return has(up, z, w - 1 - x);
+      default: return has(b.w - 1 - up, z, x);
+    }
+  });
+  // Nobody walks through a door that lies down, or bounces on the underside of a bed.
+  const feel = b.feel === 'pass' && b.group !== 'house' ? b.feel : undefined;
+  return { ...b, id: tipped(b.id, tip), w, d, h, mask, feel, tip, clip: true };
+}
+for (const b of Object.values(PART)) for (let tip = 1; tip < TIPS; tip++) PART[tipped(b.id, tip)] = lay(b, tip);
+
 export type Resize = 'bigger' | 'smaller' | 'wider' | 'taller';
 /** The piece one step bigger, smaller, wider or taller. Null when there is none. Wider and taller start again after the last one. */
 export function resize(id: string, how: Resize): string | null {
-  const p = PART[id], s = p && SIZES[p.base];
+  const p = PART[flat(id)], s = p && SIZES[p.base];
   if (!s) return null;
-  const to = (w: number, h: number) => { const next = sizedId(p.base, w, s.d(w, h), h); return next === id ? null : next; };
+  const to = (w: number, h: number) => { const next = tipped(sizedId(p.base, w, s.d(w, h), h), PART[id].tip); return next === id ? null : next; };
   if (how === 'wider' || how === 'taller') {
     const list = how === 'wider' ? s.ws : s.hs, now = how === 'wider' ? p.w : p.h;
     if (list.length < 2) return null;

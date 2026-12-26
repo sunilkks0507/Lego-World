@@ -197,7 +197,7 @@ export class GuideMode {
     if (first) this.g.save.models.push(this.model.id);
     this.g.saveSoon();
     this.g.celebrate();
-    this.g.stage.setLamps([...this.world.bricks.values()].filter((b) => b.p === 'lamp').map((b) => basePoint(b)));
+    this.g.stage.setLamps([...this.world.bricks.values()].filter((b) => PART[b.p].base === 'lamp').map((b) => basePoint(b)));
     if (this.model.parts) {
       // Step back to see the whole thing.
       const { w, d } = boundsOf(this.model.bricks);

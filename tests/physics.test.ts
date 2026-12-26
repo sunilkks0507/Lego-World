@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { World, type Brick } from '../src/core/grid';
-import { PART, PARTS } from '../src/core/parts';
+import { PART, PARTS, TIPS, tipped } from '../src/core/parts';
 import { Physics, boxesOf, type Rubble } from '../src/modes/physics';
 
 const GRAVITY = [24, 9];
@@ -66,8 +66,20 @@ describe.each(GRAVITY)('physics with gravity %i', (g) => {
     p.dispose();
   });
 
+  it('lets a piece that lies on its side rest where it is, without sinking or jumping', () => {
+    for (const part of PARTS) for (let t = 1; t < TIPS; t++) {
+      const p = new Physics(g), b = { ...brick(tipped(part.id, t), 20, 0, 20), id: 1 }, r = p.loosen(b, V(0, 0, 0), V(0, 0, 0)), y = r.pos.y;
+      let top = y;
+      run(p, 0.5);
+      top = Math.max(top, r.pos.y);
+      expect(top, b.p).toBeLessThan(y + 0.25);
+      expect(r.pos.y, b.p).toBeGreaterThan(0.05);
+      p.dispose();
+    }
+  });
+
   it('sends balls through a doorway, in every size', () => {
-    for (const id of Object.keys(PART).filter((k) => ['door', 'garage'].includes(PART[k].base))) {
+    for (const id of Object.keys(PART).filter((k) => ['door', 'garage'].includes(PART[k].base) && !PART[k].tip)) {
       const p = new Physics(g), q = PART[id];
       p.stand({ ...brick(id, 20, 0, 20), id: 1 });
       const b = ball(p, V(20 + q.w / 2, 0.8, 16), V(0, 1, 15));
