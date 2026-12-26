@@ -17,9 +17,9 @@ export const GEMS = 8;
 interface Homing { b: Brick; h: number; pos: THREE.Vector3; rot: THREE.Quaternion }
 export type BallKind = 'ball' | 'big' | 'bouncy';
 const BALLS: Record<BallKind, { r: number; bounce: number; mass: number; power: number }> = {
-  ball: { r: 0.34, bounce: 0.55, mass: 3, power: 1 },
-  big: { r: 0.72, bounce: 0.25, mass: 14, power: 2 },
-  bouncy: { r: 0.4, bounce: 0.93, mass: 2, power: 1 },
+  ball: { r: 0.34, bounce: 0.55, mass: 6, power: 1 },
+  big: { r: 0.72, bounce: 0.25, mass: 24, power: 2 },
+  bouncy: { r: 0.4, bounce: 0.93, mass: 4, power: 1 },
 };
 const MAX_BALLS = 7, MAX_MARBLES = 14;
 const LAMPS = new Set(['lamp', 'lampoff']);
@@ -298,7 +298,7 @@ export class PlayMode {
     const dir = new THREE.Vector3(Math.sin(this.facing), 0, Math.cos(this.facing));
     const mesh = this.ballMesh(kind.r, this.ballKind === 'bouncy' ? 3 : c);
     mesh.position.copy(this.pos).addScaledVector(dir, 0.3).y += Math.max(1.1, kind.r + 0.1);
-    this.phys.addBall(mesh, dir.multiplyScalar(this.ballKind === 'big' ? 15 : 17).setY(4), { ...kind, life: this.ballKind === 'bouncy' ? 9 : 6 });
+    this.phys.addBall(mesh, dir.multiplyScalar(this.ballKind === 'big' ? 15 : 17).setY(Math.min(2.4, THEMES[this.g.stage.theme].gravity * 0.1)), { ...kind, life: this.ballKind === 'bouncy' ? 9 : 6 });
     this.g.nub.land(0.5);
     this.g.audio.play('throw');
   }
@@ -344,7 +344,7 @@ export class PlayMode {
       return;
     }
     if (ball.kind === 'marble') {
-      if (b.p !== 'mbell') return;
+      if (b.p !== 'mbell' || ball.life <= 0.5) return;
       ball.life = Math.min(ball.life, 0.5);
       this.g.audio.play('star');
       this.g.bits.burst(at, COLOR3, 26, 6);

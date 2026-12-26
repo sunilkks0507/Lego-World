@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { SIZE } from '../core/grid';
 import { COLOR3 } from '../render/bricks';
 import type { Game } from '../game';
 import type { Physics } from './physics';
@@ -73,8 +72,8 @@ export class Targets {
       if (!c.down && !c.body.isSleeping()) {
         const p = c.body.translation();
         up.set(0, 1, 0).applyQuaternion(c.mesh.quaternion);
-        // Down means tipped over, fallen off the pile, or rolled into the sea.
-        if (up.y < 0.7 || p.y < c.from.y - 0.4 || p.x < 0 || p.z < 0 || p.x > SIZE || p.z > SIZE) { c.down = true; this.g.audio.play('gem', 0.8 + n * 0.05); }
+        // Down means tipped over, fallen off the pile, or knocked well away from its place.
+        if (up.y < 0.7 || p.y < c.from.y - 0.4 || Math.hypot(p.x - c.from.x, p.z - c.from.z) > 1.1) { c.down = true; this.g.audio.play('gem', 0.8 + n * 0.05); }
       }
       if (c.down) n++;
     }

@@ -552,9 +552,13 @@ export class UI {
     this.el.feed = act(ICON.snack, 'Snack', 'act', () => p.feed());
     this.el.throw = act(ICON.ball, 'Throw', 'act throw', () => p.throwBall());
     this.el.jump = act(ICON.jump, 'Jump', 'act jump', () => { p.drive.up = true; p.jump(); }, () => { p.drive.up = false; });
+    this.el.games = button(ICON.target, 'Games', () => { g.audio.play('tap'); this.gamesDialog(); }, 'extra');
+    this.el.tins = h('div', { class: 'tins', role: 'status' });
+    this.el.marbles = act(ICON.marble, 'Marbles', 'extra', () => p.marbles());
+    this.el.light = button(ICON.lamp, 'Light', () => p.toggleLamp(p.lamp), 'extra');
     this.root.append(
       h('header', { class: 'top' }, this.back(), this.el.gems, h('i', { class: 'gap' }), this.petButton(), this.skyButton(), button(ICON.brick, 'Build', () => { g.audio.play('tap'); g.goBuild(); }, 'go')),
-      this.el.fix, stick,
+      this.el.fix, stick, h('div', { class: 'extras' }, this.el.games, this.el.tins, this.el.marbles, this.el.light),
       h('div', { class: 'acts' }, this.el.hop, this.el.throw, this.el.feed, this.el.jump),
     );
     this.play();
@@ -573,6 +577,12 @@ export class UI {
       e.innerHTML = icon;
       e.append(h('span', {}, text));
     };
+    this.el.games.hidden = d.on;
+    this.el.tins.hidden = d.on || !p.targets.on;
+    this.el.tins.textContent = `${p.targets.down}/${p.targets.total}`;
+    this.el.tins.setAttribute('aria-label', `${p.targets.down} of ${p.targets.total} tins are down`);
+    this.el.marbles.hidden = d.on || !p.hasMarbles;
+    this.el.light.hidden = d.on || !p.lamp;
     this.el.hop.hidden = !d.on && !d.near;
     label(this.el.hop, d.on ? ICON.jump : ICON.drive, d.on ? 'Hop out' : 'Hop in');
     this.el.throw.hidden = d.on;
@@ -580,6 +590,23 @@ export class UI {
     this.el.hop.parentElement?.classList.toggle('two', d.on);
     const plane = d.on && d.v.kind === 'plane';
     label(this.el.jump, d.on && !plane ? ICON.horn : ICON.jump, plane ? 'Fly up' : d.on ? 'Beep' : 'Jump');
+  }
+
+  /** Which ball to throw, and the knock-down game. */
+  private gamesDialog() {
+    const { g } = this, p = g.play;
+    const balls = h('div', { class: 'balls', role: 'group', 'aria-label': 'Ball' }, ...([['ball', 'Small'], ['big', 'Big'], ['bouncy', 'Bouncy']] as const).map(([id, name]) => {
+      const e = h('button', { type: 'button', class: `ball-${id}`, 'aria-pressed': String(p.ballKind === id), click: () => {
+        p.ballKind = id;
+        g.audio.play(id === 'bouncy' ? 'boing' : 'tap');
+        [...balls.children].forEach((x) => x.setAttribute('aria-pressed', String(x === e)));
+      } }, h('i'), h('span', {}, name));
+      return e;
+    }));
+    const start = p.targets.on
+      ? button(ICON.close, 'Stop knock-down', () => { d.close(); p.targets.stop(); }, 'mid')
+      : button(ICON.target, 'Knock them down!', () => { d.close(); p.targets.start(); }, 'mid main');
+    const d = this.dialog('Games', 'games', h('h3', {}, 'Pick a ball'), balls, start);
   }
 
   // ---------- Messages ----------

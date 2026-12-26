@@ -49,10 +49,13 @@ export function boxesOf(part: Part): Box[] {
   return out;
 }
 
+const TUBES = new Set(['round', 'drum', 'pillar', 'dish']);
 /** Corner points for pieces with a sloping side, so balls roll down roofs and fallen roofs lie on their side. */
 function hullOf(part: Part): number[] | null {
   const { w, d, h, base } = part, H = h / 2, X = w / 2 - 0.01, Z = d / 2 - 0.01;
   const across = (pts: [z: number, y: number][]) => pts.flatMap(([z, y]) => [-X, y, z, X, y, z]);
+  // Twelve flat sides instead of a true circle, so a fallen pillar rolls a little and then lies still.
+  if (TUBES.has(base)) return Array.from({ length: 12 }, (_, i) => { const a = ((i + 0.5) * Math.PI) / 6, r = w / 2; return [Math.cos(a) * r, 0, Math.sin(a) * r, Math.cos(a) * r, H - 0.01, Math.sin(a) * r]; }).flat();
   switch (base) {
     case 'slope1': case 'slope2': case 'slope4': case 'gentle': case 'steep': return across([[-Z, 0], [Z, 0], [Z, 0.16], [-Z, H], [-Z + 0.16, H]]);
     case 'curve2': case 'curve4': return across([[-Z, 0], [Z, 0], [Z, 0.14], [Z * 0.7, H * 0.55], [0, H * 0.87], [-Z, H]]);
@@ -63,7 +66,6 @@ function hullOf(part: Part): number[] | null {
   }
   return null;
 }
-const TUBES = new Set(['round', 'drum', 'pillar', 'dish']);
 /** How heavy a piece is. Big ones are hard to push. */
 const massOf = (p: Part) => Math.min(24, 0.4 + p.w * p.d * p.h * 0.16);
 
@@ -74,7 +76,7 @@ export interface Ball {
   /** Speed just before the last step, because a hit has already slowed it down. */
   vel: THREE.Vector3; was: THREE.Vector3; pos: THREE.Vector3; free: boolean;
 }
-export interface Can { mesh: THREE.Object3D; body: RAPIER.RigidBody; from: THREE.Vector3; down: boolean }
+export interface Can { mesh: THREE.Object3D; body: RAPIER.RigidBody; from: THREE.Vector3; h: number; down: boolean }
 export interface Touch { ball: Ball; id: number; at: THREE.Vector3; speed: number }
 
 const HOLD = new THREE.Vector3();
@@ -124,7 +126,6 @@ export class Physics {
     if (part.feel === 'pass' && !['door', 'garage'].includes(part.base)) return [];
     const hull = hullOf(part);
     if (hull) { const d = C.convexHull(new Float32Array(hull)); if (d) return [d]; }
-    if (TUBES.has(part.base)) return [C.cylinder(part.h / 4 - 0.005, part.w / 2 - 0.02).setTranslation(0, part.h / 4, 0)];
     if (part.base === 'mslide') {
       const len = Math.hypot(4, 1), tilt = { x: 0, y: 0, z: -Math.sin(Math.atan2(1, 4) / 2), w: Math.cos(Math.atan2(1, 4) / 2) };
       // A tilted floor and two walls. The floor's top runs from 1.4 down to 0.4.
@@ -178,7 +179,7 @@ export class Physics {
     // The body sits at the middle of the piece, so it tumbles naturally.
     const pos = at?.pos.clone() ?? basePoint(b), rot = at?.rot.clone() ?? new THREE.Quaternion().copy(this.turnOf(b) as THREE.Quaternion);
     if (!at) pos.y += h / 2;
-    const body = this.w.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(pos.x, pos.y, pos.z).setRotation(rot).setLinvel(vel.x, vel.y, vel.z).setAngvel(spin).setLinearDamping(0.15).setAngularDamping(0.6).setCcdEnabled(vel.lengthSq() > 100));
+    const body = this.w.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(pos.x, pos.y, pos.z).setRotation(rot).setLinvel(vel.x, vel.y, vel.z).setAngvel(spin).setLinearDamping(0.15).setAngularDamping(TUBES.has(part.base) ? 1.2 : 0.6).setCcdEnabled(vel.lengthSq() > 100));
     let shapes = this.shapes(b);
     if (!shapes.length) shapes = [R.ColliderDesc.cuboid(Math.max(0.2, part.w * 0.35), h / 2, Math.max(0.2, part.d * 0.35)).setTranslation(0, h / 2, 0)];
     const mass = massOf(part) / shapes.length;
@@ -195,11 +196,13 @@ export class Physics {
   settleAll() { for (const t of this.rubble.values()) if (!t.sunk) { this.w.removeRigidBody(t.body); t.sunk = true; } }
   forget() { this.settleAll(); this.rubble.clear(); }
 
-  /** Boxes around heavy pieces that lie still. Nub walks around these and can stand on them. */
+  /** Boxes around heavy pieces that lie (nearly) still. Nub walks around these and can stand on them. */
   obstacles(near: THREE.Vector3): THREE.Box3[] {
     const out: THREE.Box3[] = [];
     for (const t of this.rubble.values()) {
-      if (!t.heavy || t.sunk || t.pos.distanceToSquared(near) > 60 || !t.body.isSleeping()) continue;
+      if (!t.heavy || t.sunk || t.pos.distanceToSquared(near) > 60) continue;
+      const v = t.body.linvel();
+      if (!t.body.isSleeping() && Math.hypot(v.x, v.y, v.z) > 0.5) continue;
       const p = PART[t.b.p], m = new THREE.Matrix4().makeRotationFromQuaternion(t.rot).elements;
       const half = [0, 1, 2].map((r) => (Math.abs(m[r]) * p.w) / 2 + (Math.abs(m[r + 4]) * t.h) / 2 + (Math.abs(m[r + 8]) * p.d) / 2);
       const e = new THREE.Vector3(half[0], half[1], half[2]);
@@ -229,7 +232,7 @@ export class Physics {
     const p = mesh.position, R = this.R;
     const body = this.w.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(p.x, p.y + h / 2, p.z).setAngularDamping(0.4).setSleeping(true));
     this.w.createCollider(R.ColliderDesc.cylinder(h / 2, r).setMass(0.35).setFriction(0.7).setRestitution(0.1).setCollisionGroups(groups(G.loose, 0xffff)), body);
-    const can: Can = { mesh, body, from: p.clone().setY(p.y + h / 2), down: false };
+    const can: Can = { mesh, body, from: p.clone().setY(p.y + h / 2), h, down: false };
     this.cans.push(can);
     return can;
   }
@@ -304,7 +307,7 @@ export class Physics {
     for (const c of this.cans) if (!c.body.isSleeping()) {
       const p = c.body.translation(), q = c.body.rotation();
       c.mesh.quaternion.set(q.x, q.y, q.z, q.w);
-      c.mesh.position.set(p.x, p.y, p.z).sub(HOLD.set(0, c.from.y, 0).applyQuaternion(c.mesh.quaternion));
+      c.mesh.position.set(p.x, p.y, p.z).sub(HOLD.set(0, c.h / 2, 0).applyQuaternion(c.mesh.quaternion));
     }
     return k;
   }
