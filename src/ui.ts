@@ -16,7 +16,7 @@ import { ICON } from './icons';
 import type { BuildMode, Tool } from './modes/build';
 import type { Game, Mode } from './game';
 
-type Tab = Group | 'mine' | 'gift';
+type Tab = Group | 'mine' | 'need' | 'gift';
 export const TABS: { id: Tab; name: string; icon: string }[] = [
   { id: 'gift', name: 'Surprise', icon: 'gift' },
   { id: 'bricks', name: 'Bricks', icon: 'b22' },
@@ -35,7 +35,7 @@ const TOOLS: { id: Tool; name: string; icon: string }[] = [
   { id: 'build', name: 'Build', icon: ICON.brick },
   { id: 'move', name: 'Move', icon: ICON.move },
   { id: 'paint', name: 'Paint', icon: ICON.paint },
-  { id: 'size', name: 'Size', icon: ICON.size },
+  { id: 'size', name: 'Change', icon: ICON.size },
   { id: 'erase', name: 'Remove', icon: ICON.erase },
 ];
 /** Pictures of plants and lamps look best in their own colours. */
@@ -188,7 +188,8 @@ export class UI {
   // ---------- Build ----------
   private buildScreen() {
     const { g } = this, b = g.build;
-    if (g.mode === 'copy' && this.tab === 'gift') this.tab = 'bricks';
+    if (g.mode === 'copy') this.tab = 'need';
+    else if (this.tab === 'need') this.tab = 'bricks';
     this.el.idea = h('button', { type: 'button', class: 'idea', click: () => { g.audio.play('tap'); this.ideasDialog(); } });
     const copy = g.mode === 'copy';
     const clear = button(ICON.sweep, 'Clear the platform', () => {
@@ -209,14 +210,15 @@ export class UI {
     this.el.undo = button(ICON.undo, 'Undo', () => b.undo(), 'tool');
     this.el.redo = button(ICON.redo, 'Redo', () => b.redo(), 'tool');
     this.el.mirror = button(ICON.mirror, 'Mirror', () => { b.flipMirror(); this.build(); }, 'tool');
-    const right = h('div', { class: 'side right' }, button(ICON.turn, 'Turn', () => b.rotate(), 'tool turn'), this.el.mirror, this.el.undo, this.el.redo);
+    this.el.tip = button(ICON.tip, 'Tip', () => b.tipOver(), 'tool');
+    const right = h('div', { class: 'side right' }, button(ICON.turn, 'Turn', () => b.rotate(), 'tool turn'), this.el.tip, this.el.mirror, this.el.undo, this.el.redo);
     this.el.sizes = sizeBar(() => b);
     this.el.moves = moveBar(() => b, () => { g.audio.play('tap'); this.build(); });
 
     this.el.colors = h('div', { class: 'colors', role: 'group', 'aria-label': 'Colours' },
       ...COLORS.map((c, i) => h('button', { type: 'button', style: `--c:${c.hex}`, 'aria-label': c.name, title: c.name, 'data-c': String(i), click: () => { g.audio.play('tap'); b.setColor(i); this.build(true); } })));
     this.el.tabs = h('div', { class: 'tabs', role: 'group', 'aria-label': 'Kinds of piece' },
-      ...TABS.filter((t) => !copy || t.id !== 'gift').map((t) => {
+      ...(copy ? [{ id: 'need' as const, name: 'Needed', icon: `m:${g.copy.model.id}` }, ...TABS.filter((t) => t.id !== 'gift')] : TABS).map((t) => {
         const e = h('button', { type: 'button', 'aria-label': t.name, title: t.name, click: () => { g.audio.play('tap'); this.tab = t.id; this.build(true); } }, this.picOf(t.icon, NATURAL[t.icon] ?? 7, 36), h('span', {}, t.name));
         e.dataset.tab = t.id;
         return e;
@@ -226,6 +228,7 @@ export class UI {
     this.root.append(top, this.el.tools, right, this.el.sizes, this.el.moves, this.el.tray);
     if (copy) this.root.append(...this.modelCard(g.copy.model, () => g.copy.look(), () => g.copy.back()));
     if (!copy && !g.isFree) this.visitor();
+    if (copy) this.nextNeed(true);
     this.build(true);
     this.buildState();
   }
@@ -372,11 +375,12 @@ export class UI {
     if (!this.g.building) return;
     const b = this.g.build;
     const held = PART[b.held];
-    const boxed = this.tab === 'gift' && this.surprise.some((s) => s.p === b.held);
+    const boxed = this.tab === 'need' || (this.tab === 'gift' && this.surprise.some((s) => s.p === b.held));
     if (held && b.tool === 'build' && this.tab !== held.group && !pictures && !boxed) { this.tab = held.group; pictures = true; }
     const mark = (e: Element, on: boolean) => e.setAttribute('aria-pressed', String(on));
     for (const e of this.el.tools.children) mark(e, (e as HTMLElement).dataset.tool === b.tool);
     mark(this.el.mirror, b.mirror);
+    (this.el.tip as HTMLButtonElement).disabled = !b.canTip;
     fillSizes(this.el.sizes, b);
     fillMoves(this.el.moves, b);
     for (const e of this.el.colors.children) mark(e, (e as HTMLElement).dataset.c === String(b.color));
@@ -387,7 +391,8 @@ export class UI {
     }
     if (pictures) this.fillParts();
     for (const e of this.el.parts.children) {
-      const on = (e as HTMLElement).dataset.id === (held?.base ?? b.held);
+      const { id, c } = (e as HTMLElement).dataset;
+      const on = c ? id === b.held && c === String(b.color) : id === (held?.base ?? b.held);
       mark(e, on && b.tool === 'build');
       if (on) this.reveal(e, this.el.parts);
     }
@@ -420,7 +425,32 @@ export class UI {
     this.el.parts.scrollLeft = 0;
   }
 
+  /** Have the next missing piece ready, at the start and when the last one of a kind is placed. */
+  private nextNeed(fresh: boolean) {
+    const b = this.g.build, [next, ...more] = this.g.copy.needs(), is = (x: { p: string; c: number }) => x.p === b.held && x.c === b.color;
+    if (!next || b.tool !== 'build' || [next, ...more].some(is) || !(fresh || this.g.copy.model.bricks.some(is))) return;
+    b.color = next.c;
+    b.pick(next.p);
+  }
+  /** In "Copy a model": every piece that is still missing, in the right size and colour. */
+  private fillNeeds() {
+    const { g } = this, b = g.build, left = g.copy.needs();
+    const scroll = this.el.parts.dataset.tab === 'need' ? this.el.parts.scrollLeft : 0;
+    this.el.parts.replaceChildren(...left.map(({ p, c, n }) => {
+      const name = `${COLORS[c].name} ${PART[p].name}`;
+      const e = h('button', { type: 'button', 'aria-label': `${name}, ${n} to place`, title: name, 'data-id': p, 'data-c': String(c) }, this.picOf(p, c), h('b', {}, `×${n}`));
+      const take = () => { b.color = c; b.pick(p); this.build(); };
+      e.addEventListener('pointerdown', (ev) => { take(); g.input.dragFrom(ev, this.el.tray); });
+      e.addEventListener('click', () => { take(); g.audio.play('tap'); });
+      return e;
+    }));
+    if (!left.length) this.el.parts.append(button(ICON.check, 'You used every piece!', () => g.copy.check(), 'wide'));
+    this.el.parts.dataset.tab = 'need';
+    this.el.parts.scrollLeft = scroll;
+  }
+
   private fillParts() {
+    if (this.tab === 'need') { this.fillNeeds(); return; }
     if (this.tab === 'gift') { this.fillSurprise(); return; }
     const { g } = this, b = g.build;
     const ids = this.tab === 'mine' ? [...g.save.stamps.map((x) => `s:${x.id}`).reverse(), ...g.save.models.map((m) => `m:${m}`)] : PARTS.filter((p) => p.group === this.tab && !p.hidden).map((p) => p.id);
@@ -466,6 +496,7 @@ export class UI {
   buildState() {
     if (!this.g.building || !this.el.undo) return;
     const { g } = this;
+    if (g.mode === 'copy' && this.tab === 'need') { this.nextNeed(false); this.build(true); }
     (this.el.undo as HTMLButtonElement).disabled = !g.build.canUndo;
     (this.el.redo as HTMLButtonElement).disabled = !g.build.canRedo;
     const next = IDEAS.find((i) => !g.save.ideas.includes(i.id));
@@ -860,7 +891,7 @@ export class UI {
       h('details', {}, h('summary', {}, 'For grown-ups'),
         row(ICON.open, 'Open every level', 'allOpen'),
         h('p', {}, 'Snapton has no adverts, no chat, no accounts and nothing to buy. Worlds are saved in this browser on this device only, so clearing the browser’s data deletes them. To keep one safe, open My worlds and save a copy as a file. The same file opens on another device.'),
-        h('p', {}, 'On a computer: arrow keys move the piece and Enter places it. R turns, C changes colour, B builds, M moves, P paints, X removes, S changes a piece’s size with [ and ], I mirrors, Q and E look around, and Ctrl+Z undoes. When exploring, F throws a ball, E hops in and out of anything that can move, and holding Space flies up. L switches a lamp, M drops a marble, and G gives your animal friend a snack.')));
+        h('p', {}, 'On a computer: arrow keys move the piece and Enter places it. R turns, T tips a piece onto its next side, C changes colour, B builds, M moves, P paints, X removes, S picks a placed piece to turn, tip or resize with [ and ], I mirrors, Q and E look around, and Ctrl+Z undoes. When exploring, F throws a ball, E hops in and out of anything that can move, and holding Space flies up. L switches a lamp, M drops a marble, and G gives your animal friend a snack.')));
   }
 
   private photo() {

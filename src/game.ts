@@ -31,7 +31,7 @@ const TIPS = {
   play: ['Find the golden gems! Use the stick to walk.', 'Find the golden gems! Walk with the arrow keys and jump with space.'],
   move: ['Drag a piece to a new place!', 'Drag a piece to a new place!'],
   drop: ['Now tap where it should go!', 'Now click where it should go!'],
-  size: ['Tap a door, window or roof, then make it bigger!', 'Click a door, window or roof, then make it bigger!'],
+  change: ['Tap a piece. Then turn it, tip it over or make it bigger!', 'Click a piece. Then turn it, tip it over or make it bigger!'],
   wreck: ['Throw the ball and knock them all down!', 'Press F to throw the ball and knock them all down!'],
   drive: ['You can drive this! Tap Hop in.', 'You can drive this! Press E to hop in.'],
   pet: ['This is your friend! Tap Snack to feed it.', 'This is your friend! Press G to give it a snack.'],

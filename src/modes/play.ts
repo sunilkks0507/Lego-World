@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { PART, noteOf } from '../core/parts';
+import { PART, noteOf, tipped } from '../core/parts';
 import { SIZE, World, type Brick } from '../core/grid';
-import { COLOR3, basePoint, matrixOf } from '../render/bricks';
+import { COLOR3, basePoint, matrixOf, tiltOf } from '../render/bricks';
 import { THEMES } from '../render/stage';
 import type { Game } from '../game';
 import { Drive } from './drive';
@@ -111,7 +111,7 @@ export class PlayMode {
     this.startPhysics();
     // Doors are shut until somebody comes near.
     this.doors = [];
-    for (const b of this.world.bricks.values()) if (['door', 'garage'].includes(PART[b.p].base)) {
+    for (const b of this.world.bricks.values()) if (['door', 'garage'].includes(PART[b.p].base) && !PART[b.p].tip) {
       this.doors.push({ b, at: basePoint(b), open: 0, reach: 1.6 + PART[b.p].w / 2 });
       this.g.view.doors.set(b.id, 0);
       this.g.view.pose(b.id, matrixOf(b));
@@ -430,7 +430,7 @@ export class PlayMode {
       basePoint(t.b, p).y += t.h / 2;
       p.lerpVectors(t.pos, p, k).y += Math.sin(k * Math.PI) * 2;
       q.slerpQuaternions(t.rot, turnOf(t.b), k);
-      this.g.view.pose(t.b.id, m.compose(p, q, one).multiply(down.makeTranslation(0, -t.h / 2, 0)));
+      this.g.view.pose(t.b.id, m.compose(p, q, one).multiply(down.makeTranslation(0, -t.h / 2, 0)).multiply(tiltOf(t.b.p)));
     }
     if (this.returning < 1) return;
     this.home();
@@ -453,7 +453,7 @@ export class PlayMode {
         if (still && t.drawn) continue;
         t.drawn = still;
         if (still) { p.copy(t.pos); q.copy(t.rot); } else { p.lerpVectors(t.was, t.pos, k); q.slerpQuaternions(t.turned, t.rot, k); }
-        this.g.view.pose(t.b.id, m.compose(p, q, one).multiply(down.makeTranslation(0, -t.h / 2, 0)));
+        this.g.view.pose(t.b.id, m.compose(p, q, one).multiply(down.makeTranslation(0, -t.h / 2, 0)).multiply(tiltOf(t.b.p)));
       }
     }
     for (const b of [...phys.balls]) {
@@ -485,11 +485,11 @@ export class PlayMode {
   /** Switch a lamp on or off. It stays that way. */
   toggleLamp(id: number) {
     const here = this.world.bricks.get(id), kept = this.g.world.bricks.get(id);
-    if (!here || !kept || !LAMPS.has(here.p) || this.homing.size) return;
-    here.p = kept.p = here.p === 'lamp' ? 'lampoff' : 'lamp';
+    if (!here || !kept || !LAMPS.has(PART[here.p].base) || this.homing.size) return;
+    here.p = kept.p = tipped(PART[here.p].base === 'lamp' ? 'lampoff' : 'lamp', PART[here.p].tip);
     this.g.view.remove(id);
     this.g.view.add(here);
-    this.g.stage.setLamps([...this.world.bricks.values()].filter((b) => b.p === 'lamp').map((b) => basePoint(b)));
+    this.g.stage.setLamps([...this.world.bricks.values()].filter((b) => PART[b.p].base === 'lamp').map((b) => basePoint(b)));
     this.g.audio.play('turn');
     this.g.saveSoon();
   }
@@ -498,7 +498,7 @@ export class PlayMode {
     this.look = 0.2;
     let best = 0, dist = 2.6;
     if (!this.drive.on) for (const b of this.world.bricks.values()) {
-      if (!LAMPS.has(b.p)) continue;
+      if (!LAMPS.has(PART[b.p].base)) continue;
       const d = Math.hypot(b.x + 0.5 - this.pos.x, b.y / 2 - this.pos.y, b.z + 0.5 - this.pos.z);
       if (d < dist) { dist = d; best = b.id; }
     }
@@ -510,7 +510,7 @@ export class PlayMode {
     const { origin: o, direction: d } = this.g.rayAt(x, y).ray, hit = this.world.cast(o.x, o.y, o.z, d.x, d.y, d.z);
     const b = hit && this.world.brickAt(hit.x, hit.y, hit.z);
     if (!b) return;
-    if (LAMPS.has(b.p)) this.toggleLamp(b.id);
+    if (LAMPS.has(PART[b.p].base)) this.toggleLamp(b.id);
     else if (b.p === 'mstart') this.marbles();
   }
 

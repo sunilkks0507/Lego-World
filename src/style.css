@@ -121,6 +121,9 @@ button:disabled { color: #b5a9c9; pointer-events: none; }
 .parts button:not(.wide) > span { display: none; }
 .parts canvas, .tabs canvas { pointer-events: none; }
 
+.parts [data-c] { position: relative; }
+.parts [data-c] b { position: absolute; right: 4px; bottom: 3px; background: var(--ink); color: #fff; border-radius: 8px; padding: 1px 6px; font-size: 15px; pointer-events: none; }
+
 /* Guided builds */
 .progress { flex: 1; height: 22px; border-radius: 11px; background: #ffffffd9; overflow: hidden; }
 .progress i { display: block; height: 100%; border-radius: 11px; background: var(--go); transition: width .3s; }
@@ -210,6 +213,7 @@ button:disabled { color: #b5a9c9; pointer-events: none; }
 @media (orientation: portrait) {
   .halves { flex-direction: column; }
   .h2 .side { top: 12px; }
+  .half .side { grid-template-columns: auto auto; }
   .h1 .tray { padding-bottom: 10px; }
   .pairbar { left: calc(14px + var(--l)); transform: none; }
 }
@@ -331,8 +335,8 @@ details p + p { margin-top: 10px; }
   .acts.two { width: 100px; }
   .parts .again { padding: 0 4px; } .parts .again span { display: none; }
 
-  .idea span, :is([data-mode='build'], [data-mode='play']) .go span { display: none; }
-  :is([data-mode='build'], [data-mode='play']) .go { width: 62px; padding: 0; }
+  .idea span, :is([data-mode='build'], [data-mode='play'], [data-mode='copy']) .go span { display: none; }
+  :is([data-mode='build'], [data-mode='play'], [data-mode='copy']) .go { width: 58px; padding: 0; }
   .logo { margin-top: 48px; }
   .doors { gap: 10px; }
   .home .row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; width: 100%; }
@@ -347,8 +351,8 @@ details p + p { margin-top: 10px; }
   .colors button { height: 38px; }
   .levels { gap: 8px; } .levels button { padding: 20px 8px 10px; font-size: 17px; }
   .partname { left: calc(50% + 52px); }
-  .half .side { grid-template-columns: 46px 46px; gap: 7px 6px; }
-  .half .tool { width: 46px; height: 43px; } .half .tool span { display: none; }
+  .half .side { grid-template-columns: 46px 46px; gap: 6px; }
+  .half .tool { width: 46px; height: 40px; } .half .tool span { display: none; }
 }
 /* Phones held sideways */
 @media (max-height: 480px) {
@@ -364,7 +368,7 @@ details p + p { margin-top: 10px; }
   .parts button { width: 58px; height: 58px; } .parts canvas { width: 50px !important; height: 50px !important; }
   .shelf { flex-direction: row; align-items: center; }
   .tabs { flex: 0 0 40%; } .tabs button { flex: 0 0 46px; height: 46px; } .tabs span { display: none; }
-  .model { right: calc(64px + var(--r)); }
+  .model { right: calc(114px + var(--r)); }
   .needs button { width: 76px; height: 68px; }
   .home { padding: calc(14px + var(--t)) 16px calc(14px + var(--b)); }
   .logo { font-size: 46px; margin-top: 4px; }

@@ -35,6 +35,7 @@ function half(ui: UI, g: Game, side: Side, n: number): HTMLElement {
   const undo = button(ICON.undo, 'Undo', () => b.undo(), 'tool');
   const turn = button(ICON.turn, 'Turn', () => b.rotate(), 'tool');
 
+  const tip = button(ICON.tip, 'Tip', () => b.tipOver(), 'tool');
   const mirror = button(ICON.mirror, 'Mirror', () => { b.flipMirror(); mark(); }, 'tool');
 
   const mark = () => {
@@ -59,5 +60,5 @@ function half(ui: UI, g: Game, side: Side, n: number): HTMLElement {
   };
   b.onChange = mark;
   fill();
-  return h('section', { class: `half h${n + 1}`, 'aria-label': `Builder ${n + 1}` }, side.pad, h('div', { class: 'side right' }, turn, move, mirror, undo, erase), tray);
+  return h('section', { class: `half h${n + 1}`, 'aria-label': `Builder ${n + 1}` }, side.pad, h('div', { class: 'side right' }, turn, tip, move, mirror, undo, erase), tray);
 }

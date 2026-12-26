@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { PART } from '../core/parts';
+import { PART, flat } from '../core/parts';
 
 /**
  * Pieces are drawn in up to three layers: `tint` takes the colour the child picked,
@@ -613,6 +613,8 @@ function build(size: string): PartGeometry {
 
 const cache = new Map<string, PartGeometry>();
 export function geometryOf(id: string): PartGeometry {
+  // Lying on its side is a matter of where it is drawn. The shape is the same.
+  id = flat(id);
   let g = cache.get(id);
   if (!g) cache.set(id, (g = build(id)));
   return g;

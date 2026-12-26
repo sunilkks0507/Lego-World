@@ -16,7 +16,7 @@ import { mirrorOf } from '../src/core/grid';
 import { MODEL } from '../src/core/models';
 import { freshSave, pack, parseSave, unpack } from '../src/core/store';
 
-const top = (x: number, y: number, z: number): Hit => ({ x, y, z, n: [0, 1, 0], px: x + 0.5, pz: z + 0.5, dist: 1 });
+const top = (x: number, y: number, z: number): Hit => ({ x, y, z, n: [0, 1, 0], px: x + 0.5, py: (y + 1), pz: z + 0.5, dist: 1 });
 
 describe('models', () => {
   for (const m of MODELS) {
@@ -61,7 +61,7 @@ describe('snapping', () => {
     const w = new World();
     w.add({ p: 'b11', x: 10, y: 0, z: 10, r: 0, c: 0 });
     w.add({ p: 'b11', x: 10, y: 2, z: 10, r: 0, c: 0 });
-    const hit: Hit = { x: 10, y: 2, z: 10, n: [1, 0, 0], px: 11, pz: 10.5, dist: 1 };
+    const hit: Hit = { x: 10, y: 2, z: 10, n: [1, 0, 0], px: 11, py: 3, pz: 10.5, dist: 1 };
     expect(w.settle(singlePiece('b11', 0, 0), hit)).toEqual({ x: 11, y: 0, z: 10 });
   });
   it('stays on the island at the edge', () => {
@@ -101,7 +101,7 @@ describe('clip-on pieces', () => {
     const w = new World();
     w.add({ p: 'pillar', x: 10, y: 0, z: 10, r: 0, c: 0 });
     w.add({ p: 'b24', x: 10, y: 6, z: 10, r: 0, c: 0 });
-    const hit: Hit = { x: 12, y: 6, z: 11, n: [0, 0, 1], px: 12.5, pz: 12, dist: 1 };
+    const hit: Hit = { x: 12, y: 6, z: 11, n: [0, 0, 1], px: 12.5, py: 7, pz: 12, dist: 1 };
     const at = w.settle(singlePiece('wheel', 0, 0), hit)!;
     expect(at).toEqual({ x: 12, y: 6, z: 12 });
     expect(w.settle(singlePiece('b12', 0, 0), hit)!.y).toBe(0);

@@ -17,6 +17,14 @@ export class CopyMode {
 
   constructor(private g: Game) { this.diff = new DifferenceView(g); }
 
+  /** The pieces that are not placed yet, from the bottom of the model up. */
+  needs(): { p: string; c: number; n: number }[] {
+    const kinds = new Map<string, { p: string; c: number; n: number }>(), key = (b: { p: string; c: number }) => `${b.p}|${b.c}`;
+    for (const { p, c } of this.model.bricks) { const k = key({ p, c }), e = kinds.get(k); if (e) e.n++; else kinds.set(k, { p, c, n: 1 }); }
+    for (const b of this.world.bricks.values()) { const e = kinds.get(key(b)); if (e) e.n--; }
+    return [...kinds.values()].filter((e) => e.n > 0);
+  }
+
   /** Point out what is still different from the model. */
   check() { this.diff.show([...this.world.bricks.values()], this.model.bricks); }
   /** The hints are only right until the next change. */

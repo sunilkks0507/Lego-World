@@ -1,8 +1,8 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
-import { PART, type Part } from '../core/parts';
+import { PART, flat, type Part } from '../core/parts';
 import { SIZE, type Brick, type Loose } from '../core/grid';
-import { basePoint } from '../render/bricks';
+import { basePoint, tiltOf } from '../render/bricks';
 
 type R = typeof RAPIER;
 const STEP = 1 / 60;
@@ -121,8 +121,22 @@ export class Physics {
   }
   dispose() { this.w.free(); this.events.free(); }
 
+  /** The solid shapes of a piece, around the middle of the underside of its space. */
   private shapes(b: Loose): RAPIER.ColliderDesc[] {
-    const C = this.R.ColliderDesc, part = PART[b.p];
+    const part = PART[b.p], C = this.R.ColliderDesc;
+    if (!part.tip) return this.upright(part);
+    // A door that lies down is a floor.
+    if (['door', 'garage'].includes(part.base)) return [C.cuboid(part.w / 2, part.h / 4, part.d / 2).setTranslation(0, part.h / 4, 0)];
+    const m = tiltOf(b.p), lean = new THREE.Quaternion().setFromRotationMatrix(m), at = new THREE.Vector3(), q = new THREE.Quaternion();
+    return this.upright(PART[flat(b.p)]).map((s) => {
+      const { translation: t, rotation: r } = s;
+      at.set(t.x, t.y, t.z).applyMatrix4(m);
+      q.set(r.x, r.y, r.z, r.w).premultiply(lean);
+      return s.setTranslation(at.x, at.y, at.z).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w });
+    });
+  }
+  private upright(part: Part): RAPIER.ColliderDesc[] {
+    const C = this.R.ColliderDesc;
     if (part.feel === 'pass' && !['door', 'garage'].includes(part.base)) return [];
     const hull = hullOf(part);
     if (hull) { const d = C.convexHull(new Float32Array(hull)); if (d) return [d]; }

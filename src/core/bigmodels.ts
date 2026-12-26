@@ -85,7 +85,7 @@ export function train(): Kit {
   k.part('The engine');
   for (const x of [15, 18, 21]) k.put('wheel', x, 2, 8, C.tomato).put('wheel', x, 2, 11, C.tomato);
   k.fill(14, 4, 8, 10, 4, C.black).put('bumper', 24, 4, 8, C.sunflower)
-    .put('window', 15, 7, 8, C.white).put('window', 15, 7, 11, C.white).put('p24', 11, 5, 9, C.black).walls(14, 5, 8, 4, 4, 2, C.tomato).put('p44', 14, 9, 8, C.navy)
+    .put('window', 15, 7, 8, C.white).put('window', 15, 7, 11, C.white).put('p16', 9, 5, 9, C.black).put('p16', 9, 5, 10, C.black).walls(14, 5, 8, 4, 4, 2, C.tomato).put('p44', 14, 9, 8, C.navy)
     .put('b44', 18, 5, 8, C.tomato).put('b24', 22, 5, 8, C.tomato, 1).put('b24', 18, 7, 9, C.teal).put('b22', 22, 7, 9, C.teal).put('light', 24, 7, 9, C.white).put('light', 24, 7, 10, C.white)
     .put('dome', 18, 9, 9, C.sunflower).put('drum', 21, 9, 9, C.black).put('dish', 21, 11, 9, C.black);
   k.part('The wagon');
@@ -128,7 +128,7 @@ export function dragon(): Kit {
     .put('b16', 13, 15, 2, skin).put('b16', 13, 15, 3, skin).put('b16', 13, 15, 4, skin).put('b16', 13, 15, 5, skin)
     .put('eye', 15, 17, 5, skin).put('eye', 15, 17, 2, skin, 2).fill(13, 17, 2, 3, 4, skin, 2).put('round', 18, 17, 3, C.leaf).put('round', 18, 17, 4, C.leaf)
     .put('cone1', 13, 19, 2, C.sunflower).put('cone1', 13, 19, 5, C.sunflower).put('pyramid', 13, 19, 3, C.tomato);
-  k.part('A puff of fire').put('p12', 18, 14, 3, C.tomato).put('cone1', 19, 15, 3, C.tangerine);
+  k.part('A puff of fire').put('nose', 19, 15, 3, C.tangerine);
   k.part('The treasure').fill(0, 0, 13, 16, 6, C.grey).put('pine', 0, 1, 15, C.teal).put('tree', 14, 1, 16, C.leaf).put('mushroom', 5, 1, 13, C.tomato).put('mushroom', 10, 1, 14, C.tomato).put('flower', 2, 1, 13, C.pink).put('flower', 11, 1, 15, C.violet);
   for (const [x, z, y] of [[6, 14, 1], [7, 15, 1], [8, 14, 1], [9, 16, 1], [6, 16, 1], [7, 17, 1], [10, 15, 1], [8, 16, 1]]) k.put('round', x, y, z, C.sunflower);
   k.put('gift', 3, 1, 14, C.violet).put('gift', 11, 1, 16, C.sky).put('gift', 12, 1, 13, C.tomato)
@@ -166,7 +166,7 @@ export function bridge(car: Row[]): Kit {
   for (const x of [8, 12, 16, 20]) k.put('fence~4x1x3', x, 6, 2, C.sunflower).put('fence~4x1x3', x, 6, 7, C.sunflower);
   k.part('The tall towers');
   for (const y of [1, 3, 5, 7, 9, 11, 13]) for (const x of [9, 21]) for (const z of [0, 8]) k.put('b22', x, y, z, y % 4 === 1 ? C.tomato : C.white);
-  for (const x of [9, 21]) k.put('b24', x, 15, 0, C.tomato, 1).put('b24', x, 15, 6, C.tomato, 1).put('b24', x, 17, 3, C.tomato, 1).put('pyramid', x, 17, 0, C.sunflower).put('pyramid', x, 17, 8, C.sunflower).put('flag', x, 19, 5, C.sky);
+  for (const x of [9, 21]) k.put('b24', x, 15, 0, C.tomato, 1).put('b24', x, 15, 6, C.tomato, 1).put('b23', x, 17, 2, C.tomato, 1).put('b23', x, 17, 5, C.tomato, 1).put('pyramid', x, 17, 0, C.sunflower).put('pyramid', x, 17, 8, C.sunflower).put('flag', x, 19, 5, C.sky);
   k.part('A car for the bridge').model(car, 11, 6, 3);
   k.part('By the river').put('tree', 1, 1, 11, C.leaf).put('pine', 4, 1, 10, C.teal).put('tree', 28, 1, 11, C.tangerine).put('pine', 26, 1, 9, C.teal)
     .put('flower', 7, 1, 12, C.pink).put('flower', 24, 1, 12, C.violet).put('friend', 6, 1, 12, C.tomato, 1).put('rock', 9, 1, 12, C.grey).put('rock', 21, 1, 12, C.grey)

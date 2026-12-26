@@ -3,8 +3,9 @@
 A brick-building game for children aged 5 and up. It runs in the browser on phones, tablets, laptops and desktop computers.
 
 - **Free build**: a completely empty platform and all 115 kinds of piece in 14 colours. No goals, tips or stars.
-- **Copy a model**: a small finished model sits in the corner of an empty platform. Zoom in to turn it around with a drag, and get closer with the mouse wheel or a pinch. When you press Finished it shows what is different.
+- **Copy a model**: a small finished model sits in the corner of an empty platform. Zoom in to turn it around with a drag, and get closer with the mouse wheel or a pinch. The "Needed" shelf holds every missing piece in its right size and colour, and the question mark shows what is different.
 - **Guided builds**: 30 original models in three levels, easy, medium and difficult. Finishing 3 easy models opens medium, and 4 medium models opens difficult. The big ones are split into named parts, and a build carries on where you stopped. Pick the right piece, then tap where it glows. Finished models can be placed in your own world.
+- **Turn and tip**: every piece can turn four ways and lie on any of its six sides, in the hand or after it is placed. Pieces on their side also hold on to walls.
 - **Move, size, mirror**: drag one piece or a whole build somewhere else, make doors, windows, roofs, walls and more bigger or smaller, and build both sides at once.
 - **My models**: keep a copy of anything you built and place it again with one tap.
 - **Explore**: walk around inside your world as Nub. Jump, bounce, find gems, open doors and switch on lamps. Throw a ball at a wall and the pieces tumble, pile up and can be hit again. The magnet snaps everything back together.
@@ -33,9 +34,10 @@ Snapton is an original game. It is not made by, or connected with, any toy compa
 | Aim carefully | Press and hold, slide, let go | Move the mouse |
 | Look around | Drag with one finger | Drag, or Q and E |
 | Move and zoom | Two fingers | Right-drag and scroll wheel |
-| Turn / colour / undo | Buttons | R / C / Ctrl+Z |
+| Turn / tip over / colour / undo | Buttons | R / T / C / Ctrl+Z |
+| Change a placed piece | Change button, tap the piece, then Turn, Tip or a size | S, click, then R, T, [ or ] |
 | Move a placed piece or build | Move button, then drag | M, then drag |
-| Size, mirror | Buttons | S or [ and ], I |
+| Size, mirror | Buttons | [ and ], I |
 | Walk, jump, throw | On-screen stick and buttons | Arrow keys or WASD, Space, F |
 | Hop in or out, fly up | Buttons | E, hold Space |
 | Give a snack | Button | G |
@@ -65,4 +67,4 @@ In the repository, open **Settings → Pages** and choose **GitHub Actions** as 
 Free build, Copy a model and My town all place pieces through `BuildMode`, so a change there reaches all three.
 - `src/ui.ts`, `src/input.ts`, `src/audio.ts`: screens, touch and mouse, and sound, which is all generated in code.
 
-To add a piece, give it a line in `src/core/parts.ts` and a shape in `src/render/geometry.ts`. To add a model, list its pieces in `src/core/models.ts`. The tests check that it can be built from the ground up.
+To add a piece, give it a line in `src/core/parts.ts` and a shape in `src/render/geometry.ts`. To add a model, list its pieces in `src/core/models.ts`. The tests check that it can be built from the ground up, by hand, with pieces from the tray.
