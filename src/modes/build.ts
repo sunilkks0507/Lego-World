@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { COLORS, PART, canResize, noteOf, resize, type Resize } from '../core/parts';
 import { MAX_BRICKS, SIZE, TOP, boundsOf, footprint, groupPiece, mirrorOf, singlePiece, type Brick, type Hit, type Loose, type Piece } from '../core/grid';
 import { IDEAS } from '../core/ideas';
+import { WISHES, granted, type Wish } from '../core/wishes';
 import { MODEL } from '../core/models';
 import { MAX_STAMPS, pack, unpack } from '../core/store';
 import { buildAt } from '../core/vehicle';
@@ -434,6 +435,25 @@ export class BuildMode {
 
   own(): Brick[] { return [...this.g.world.bricks.values()].filter((b) => !b.s); }
 
+  /** The visitor who is waiting for something. */
+  get visitor(): Wish | undefined {
+    const left = WISHES.filter((w) => !this.g.save.wishes.includes(w.id));
+    return left[this.visit % (left.length || 1)];
+  }
+  private visit = 0;
+  /** Meet someone else. Nobody minds waiting. */
+  nextVisitor() { this.visit++; this.g.ui.visitor(); }
+  /** A wish that has come true: the visitor says thank you and moves in. */
+  private checkWish() {
+    const w = this.visitor;
+    if (!w || !granted(w, this.own())) return;
+    this.g.save.wishes.push(w.id);
+    this.g.saveSoon();
+    this.g.celebrate();
+    this.g.ui.starFly(`${w.name} says: ${w.thanks}`);
+    this.g.ui.visitor();
+  }
+
   private checkIdeas() {
     if (this.g.mode !== 'build' || this.g.isFree) return;
     const own = this.own();
@@ -442,8 +462,9 @@ export class BuildMode {
       this.g.save.ideas.push(idea.id);
       this.g.celebrate();
       this.g.ui.starFly(`You did it! ${idea.text}`);
-      break;
+      return;
     }
+    this.checkWish();
   }
 
   key(e: KeyboardEvent): boolean {

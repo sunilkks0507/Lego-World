@@ -1,13 +1,16 @@
 import { COLORS, PART, PARTS, resize, type Group, type Resize } from './core/parts';
-import { MAX_WORLDS, stickerOf, unpack, type ThemeId } from './core/store';
+import { MAX_FILE, addStamps, readWorldFile, worldFile } from './core/backup';
+import { WISHES } from './core/wishes';
+import { MAX_WORLDS, stickerOf, unpack, type SavedWorld, type ThemeId } from './core/store';
 import { IDEAS } from './core/ideas';
+import { LEVELS, doneIn, inLevel, levelOpen, modelOpen, newLevels, nextModel, toGo } from './core/levels';
 import { MODEL, MODELS, type Model } from './core/models';
 import type { Loose } from './core/grid';
 import { openSurprise, type Surprise } from './core/surprise';
 import { say } from './audio';
 import { pairScreen } from './ui-pair';
 import { PETS, Pet } from './render/pet';
-import { HATS } from './render/nub';
+import { HATS, Nub } from './render/nub';
 import { THEMES } from './render/stage';
 import { ICON } from './icons';
 import type { BuildMode, Tool } from './modes/build';
@@ -92,6 +95,8 @@ export function fillMoves(bar: HTMLElement, b: BuildMode) {
 export class UI {
   private root = document.querySelector<HTMLElement>('#ui')!;
   private tab: Tab = 'bricks';
+  /** The level that was looked at last. */
+  private level = 0;
   private el: Record<string, HTMLElement> = {};
   private bubbleTimer = 0;
   private warned = false;
@@ -220,8 +225,48 @@ export class UI {
     this.el.tray = h('footer', { class: 'tray' }, this.el.colors, h('div', { class: 'shelf' }, this.el.tabs, this.el.parts));
     this.root.append(top, this.el.tools, right, this.el.sizes, this.el.moves, this.el.tray);
     if (copy) this.root.append(...this.modelCard(g.copy.model, () => g.copy.look(), () => g.copy.back()));
+    if (!copy && !g.isFree) this.visitor();
     this.build(true);
     this.buildState();
+  }
+
+  private person(color: number, hat: number, px: number): HTMLCanvasElement {
+    const c = document.createElement('canvas'), nub = new Nub();
+    c.width = c.height = Math.round(px * Math.min(2, devicePixelRatio || 1));
+    c.style.width = c.style.height = `${px}px`;
+    nub.dress(color, hat);
+    this.g.stage.portrait(c, nub.group);
+    return c;
+  }
+  /** The visitor who waits at the top of the screen with a wish. */
+  visitor() {
+    const { g } = this, w = g.build.visitor;
+    this.el.visitor?.remove();
+    if (g.mode !== 'build' || g.isFree) return;
+    const friends = !w;
+    if (friends && !g.save.wishes.length) return;
+    const e = h('button', { type: 'button', class: 'visitor', 'aria-label': w ? `${w.name} has a wish` : 'Your friends', click: () => { g.audio.play('tap'); this.wishDialog(); } });
+    if (w) e.append(this.person(w.color, w.hat, 60), h('i', {}, '!')); else e.innerHTML = ICON.friend;
+    this.el.visitor = e;
+    this.root.append(e);
+  }
+  private wishDialog() {
+    const { g } = this, w = g.build.visitor, home = WISHES.filter((x) => g.save.wishes.includes(x.id));
+    const kids: HTMLElement[] = [];
+    if (w) {
+      const needs = w.needs(g.build.own());
+      kids.push(h('div', { class: 'wish' }, this.person(w.color, w.hat, 120), h('p', {}, w.text)),
+        h('div', { class: 'needs-row' }, ...needs.map(([now, want], i) => {
+          const pic = w.show[Math.min(i, w.show.length - 1)], ok = now >= want;
+          return h('div', { class: ok ? 'ok' : '' }, this.picOf(pic[0], pic[1], 84), h('b', { html: ok ? ICON.check : '' }, ok ? '' : `${Math.min(now, want)}/${want}`));
+        })),
+        h('div', { class: 'row' },
+          button(ICON.brick, 'Let’s build it', () => { d.close(); g.audio.play('tap'); }, 'mid main'),
+          ...(WISHES.length - home.length > 1 ? [button(ICON.turn, 'Someone else', () => { g.audio.play('tap'); g.build.nextVisitor(); this.wishDialog(); }, 'mid')] : [])));
+    }
+    if (home.length) kids.push(h('h3', {}, 'They live here now'), h('div', { class: 'folk' }, ...home.map((x) => h('figure', {}, this.person(x.color, x.hat, 64), h('figcaption', {}, x.name)))));
+    const d = this.dialog(w ? w.name : 'Your friends', 'wishes', ...kids);
+    if (w) say(w.text, g.save.voice && g.save.sound);
   }
 
   /** One button that opens a row of big weather buttons. */
@@ -436,10 +481,12 @@ export class UI {
     const { g } = this;
     this.el.bar = h('div', { class: 'progress', role: 'progressbar', 'aria-label': 'Progress' }, h('i'));
     this.el.count = h('b');
+    this.el.part = h('div', { class: 'partname', role: 'status' });
+    this.el.again = button(ICON.undo, 'Start again', () => { g.audio.play('tap'); this.confirm('Take it apart and start again?', 'The pieces you placed go back in the box.', 'Start again', () => { this.closeDialogs(); g.guide.again(); }, () => this.closeDialogs()); }, 'sq', false);
     this.el.parts = h('div', { class: 'parts needs' });
     this.el.tray = h('footer', { class: 'tray slim' }, this.el.parts);
     this.root.append(
-      h('header', { class: 'top' }, this.back(), this.el.bar, this.el.count),
+      h('header', { class: 'top' }, this.back(), this.el.bar, this.el.count, this.el.again), this.el.part,
       ...this.modelCard(g.guide.model, () => g.guide.look(), () => g.viewer.back(), ''),
       this.el.tray,
     );
@@ -451,7 +498,11 @@ export class UI {
     this.el.bar.firstElementChild!.setAttribute('style', `width:${(m.done / m.total) * 100}%`);
     this.el.bar.setAttribute('aria-valuenow', String(Math.round((m.done / m.total) * 100)));
     this.el.count.textContent = `${m.done}/${m.total}`;
+    this.el.again.hidden = !m.done || m.finished;
+    this.el.part.textContent = m.partName;
+    this.el.part.hidden = !m.partName || m.finished;
     if (m.finished) { this.el.tray.classList.add('away'); return; }
+    this.el.tray.classList.remove('away');
     this.el.parts.replaceChildren(...m.needs().map(({ kind, b, n }) => {
       const label = `${COLORS[b.c].name} ${PART[b.p].name}, ${n} to place`;
       const e = h('button', { type: 'button', 'aria-label': label, title: `${COLORS[b.c].name} ${PART[b.p].name}`, 'aria-pressed': String(kind === m.held), 'data-id': kind }, this.pic([{ ...b, x: 0, y: 0, z: 0, r: 0 }], 72), h('b', {}, `×${n}`));
@@ -469,29 +520,39 @@ export class UI {
   finished(m: Model, mine: Loose[], exact: boolean, star: boolean) {
     const { g } = this;
     const words = exact ? 'Wow, a perfect match!' : 'Great building!';
-    const next = MODELS.find((x) => x.id !== m.id && !g.save.copied.includes(x.id));
+    const next = nextModel(g.save, g.save.copied, m), opened = this.newLevel();
     const d = this.dialog(m.name, 'win',
       h('div', { class: 'pair' }, h('figure', {}, this.pic(m.bricks, 140), h('figcaption', {}, 'The model')), h('figure', {}, this.pic(mine.slice(0, 500), 140), h('figcaption', {}, 'Yours'))),
       h('p', { class: 'say' }, words),
       ...(star ? [h('div', { class: 'earned', html: ICON.star, role: 'img', 'aria-label': 'You earned a star' }), this.newSticker(m)] : []),
+      ...opened,
       h('div', { class: 'row' },
         button(ICON.brick, 'Keep building', () => d.close(), 'mid main'),
         ...(next ? [button(ICON.look, `Copy the ${next.name.toLowerCase()}`, () => { d.close(); g.go('copy', next.id); }, 'mid')] : [])));
-    g.hint(words);
+    g.hint(opened.length ? `${words} And a new level is open!` : words);
+  }
+  /** A banner for the level that this build has just opened, if it did. */
+  private newLevel(): HTMLElement[] {
+    const { g } = this;
+    return newLevels(g.save).map((l) => {
+      setTimeout(() => { g.celebrate(); }, 900);
+      return button(ICON.star, `${LEVELS[l - 1].name} models are open!`, () => { g.audio.play('star'); this.level = l; this.modelsDialog(g.mode === 'copy' ? 'copy' : 'guide'); }, `mid newlevel lv${l}`);
+    });
   }
   win(m: Model, first: boolean) {
     const { g } = this;
-    const next = MODELS.find((x) => !g.save.models.includes(x.id));
+    const next = nextModel(g.save, g.save.models, m), opened = this.newLevel();
     const d = this.dialog(m.name, 'win',
       this.pic(m.bricks, 170),
       h('p', { class: 'say' }, m.cheer),
       ...(first ? [h('div', { class: 'earned', html: `${ICON.star}${ICON.star}`, role: 'img', 'aria-label': 'You earned 2 stars' }), this.newSticker(m)] : []),
+      ...opened,
       h('div', { class: 'row' },
         button(ICON.brick, 'Put it in my world', () => { d.close(); g.build.held = `m:${m.id}`; g.build.tool = 'build'; this.tab = 'mine'; g.go('build'); }, 'mid main'),
         ...(next ? [button(ICON.book, `Build the ${next.name.toLowerCase()}`, () => { d.close(); g.go('guide', next.id); }, 'mid')] : []),
       ));
     g.audio.play('star');
-    g.hint(m.cheer);
+    g.hint(opened.length ? `${m.cheer} And a new level is open!` : m.cheer);
   }
 
   // ---------- Sticker book ----------
@@ -646,15 +707,37 @@ export class UI {
 
   private modelsDialog(mode: 'guide' | 'copy' = 'guide') {
     const { g } = this;
-    const d = this.dialog(mode === 'copy' ? 'Copy a model' : 'Guided builds', 'wide', h('div', { class: 'cards' }, ...MODELS.map((m) => {
-      const done = (mode === 'copy' ? g.save.copied : g.save.models).includes(m.id);
-      const e = h('button', { type: 'button', class: done ? 'card done' : 'card', click: () => { d.close(); g.audio.play('tap'); g.go(mode, m.id); } },
-        this.pic(m.bricks, 116),
-        h('span', {}, m.name),
-        h('small', { class: `level l${m.level}`, 'aria-label': ['', 'Easy', 'Medium', 'Tricky'][m.level] }, ...Array.from({ length: 3 }, () => h('i'))));
-      if (done) e.append(h('em', { html: ICON.star, 'aria-label': 'Finished' }));
+    const list = h('div', { class: 'cards' }), note = h('p', { class: 'locknote', role: 'status' });
+    // Start with the newest open level that still has something to build.
+    this.level ||= [...LEVELS].reverse().find((l) => levelOpen(g.save, l.level) && doneIn(g.save, l.level) < inLevel(l.level).length)?.level ?? 1;
+    const tabs = h('div', { class: 'levels', role: 'tablist' }, ...LEVELS.map(({ level, name }) => {
+      const all = inLevel(level).length, done = doneIn(g.save, level), open = levelOpen(g.save, level);
+      const e = h('button', { type: 'button', role: 'tab', class: `lv${level}`, 'aria-label': `${name}, ${done} of ${all} finished${open ? '' : ', locked'}`, click: () => { g.audio.play('tap'); this.level = level; fill(); } },
+        h('b', {}, name), h('div', { class: 'progress' }, h('i', { style: `width:${(done / all) * 100}%` })), h('small', {}, `${done}/${all}`));
+      if (!open || done === all) e.append(h('em', { class: open ? 'badge' : 'shut', html: open ? ICON.star : ICON.lock }));
       return e;
-    })));
+    }));
+    const fill = () => {
+      [...tabs.children].forEach((e, i) => e.setAttribute('aria-selected', String(i + 1 === this.level)));
+      const more = toGo(g.save, this.level), before = LEVELS[this.level - 2]?.name.toLowerCase();
+      note.hidden = !more;
+      const text = this.level === 3 && !levelOpen(g.save, 2) ? 'First open the medium models!' : `Finish ${more} more ${before} ${more === 1 ? 'model' : 'models'} to open these!`;
+      note.replaceChildren(h('i', { html: ICON.lock }), text);
+      list.replaceChildren(...inLevel(this.level).map((m) => {
+        const done = (mode === 'copy' ? g.save.copied : g.save.models).includes(m.id), open = modelOpen(g.save, m);
+        const begun = !done && !!(mode === 'copy' ? g.save.copies : g.save.guides)[m.id];
+        const e = h('button', { type: 'button', class: `card${done ? ' done' : ''}${open ? '' : ' locked'}`, 'aria-label': `${m.name}, ${m.bricks.length} pieces${done ? ', finished' : begun ? ', started' : ''}${open ? '' : ', locked'}`, click: () => {
+          if (!open) { g.audio.play('no'); g.hint(text); return; }
+          d.close(); g.audio.play('tap'); g.go(mode, m.id);
+        } }, this.pic(m.bricks, 116), h('span', {}, m.name), h('small', { class: 'pieces' }, h('i', { html: ICON.brick }), String(m.bricks.length)));
+        if (done) e.append(h('em', { html: ICON.star }));
+        else if (!open) e.append(h('em', { class: 'shut', html: ICON.lock }));
+        else if (begun) e.append(h('em', { class: 'begun', html: ICON.play }));
+        return e;
+      }));
+    };
+    const d = this.dialog(mode === 'copy' ? 'Copy a model' : 'Guided builds', 'wide', tabs, note, list);
+    fill();
   }
 
   private ideasDialog() {
@@ -681,15 +764,49 @@ export class UI {
         } }, h('i'), h('span', {}, THEMES[t].name));
         return b;
       })));
+    // A copy of a world as a file, to keep it safe or to take it to another device.
+    const file = h('input', { type: 'file', accept: '.json,application/json', hidden: true }) as HTMLInputElement;
+    file.addEventListener('change', () => {
+      const f = file.files?.[0];
+      file.value = '';
+      if (f) void this.openFile(f);
+    });
+    d.querySelector('.body')!.append(h('div', { class: 'row files' }, button(ICON.open, 'Open a saved world', () => { g.audio.play('tap'); file.click(); }, 'mid'), file));
     for (const w of g.save.worlds) {
       const items = unpack(w.bricks).slice(0, 500), t = THEMES[w.theme], name = w.pair ? 'Together' : w.free ? 'Free build' : t.name;
       const card = h('div', { class: w.id === g.save.current ? 'card now' : 'card' },
         h('button', { type: 'button', class: 'open', 'aria-label': `Open ${name}, ${w.bricks.length} pieces`, style: `--sky:${t.skyTop};--land:${t.ground}`, click: () => { d.close(); g.audio.play('tap'); if (w.id !== g.save.current) g.openWorld(w.id); g.goBuild(); } },
           items.length ? this.pic(items, 230) : h('i'), h('span', {}, name)));
+      if (CAN_DOWNLOAD && items.length) card.append(button(ICON.save, `Save a copy of ${name}`, () => this.saveFile(w, name), 'sq keepfile', false));
       if (g.save.worlds.length > 1) card.append(button(ICON.bin, `Throw away ${name}`, () => this.confirm(`Throw this ${w.free ? 'free build' : `${t.name.toLowerCase()} world`} away?`, 'You can’t get it back.', 'Throw away', () => { g.deleteWorld(w.id); g.audio.play('pop'); this.worldsDialog(); }, () => this.worldsDialog()), 'sq bin', false));
       list.append(card);
     }
   }
+  private saveFile(w: SavedWorld, name: string) {
+    const url = URL.createObjectURL(new Blob([worldFile(w, this.g.save.stamps)], { type: 'application/json' }));
+    const a = h('a', { href: url, download: `snapton-${name.toLowerCase().replace(/ /g, '-')}.json` }) as HTMLAnchorElement;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    this.g.audio.play('star');
+    this.g.hint('Saved a copy! Look in your downloads.');
+  }
+  /** Open a world from a file as a new world, next to the ones that are already there. */
+  async openFile(f: File) {
+    const { g } = this, no = (text: string) => { g.audio.play('no'); g.hint(text); };
+    if (g.save.worlds.length >= MAX_WORLDS) return no(`You have ${MAX_WORLDS} worlds already. Throw one away to make room.`);
+    const got = f.size <= MAX_FILE ? readWorldFile(await f.text().catch(() => '')) : null;
+    if (!got) return no('That file is not a Snapton world.');
+    g.save.worlds.push(got.world);
+    addStamps(g.save, got.stamps);
+    g.openWorld(got.world.id);
+    this.closeDialogs();
+    g.audio.play('whoosh');
+    g.goBuild();
+    g.hint('Here is your world!');
+  }
+  private closeDialogs() { document.querySelectorAll('dialog').forEach((d) => (d as HTMLDialogElement).close()); }
   private confirm(title: string, text: string, yes: string, ok: () => void, no: () => void): HTMLDialogElement {
     return this.dialog(title, 'ask', h('p', {}, text), h('div', { class: 'row' }, button(ICON.check, 'Keep it', no, 'mid main'), button(ICON.bin, yes, ok, 'mid')));
   }
@@ -729,7 +846,7 @@ export class UI {
 
   private settingsDialog() {
     const { g } = this;
-    const row = (icon: string, label: string, key: 'sound' | 'music' | 'voice') => {
+    const row = (icon: string, label: string, key: 'sound' | 'music' | 'voice' | 'allOpen') => {
       const e = h('button', { type: 'button', role: 'switch', class: 'switch', 'aria-checked': String(g.save[key]), html: icon, click: () => {
         g.save[key] = !g.save[key];
         g.audio.sound = g.save.sound; g.audio.music = g.save.music;
@@ -741,7 +858,8 @@ export class UI {
     };
     this.dialog('Settings', 'set', row(ICON.sound, 'Sounds', 'sound'), row(ICON.music, 'Music', 'music'), row(ICON.talk, 'Read tips aloud', 'voice'),
       h('details', {}, h('summary', {}, 'For grown-ups'),
-        h('p', {}, 'Snapton has no adverts, no chat, no accounts and nothing to buy. Worlds are saved in this browser on this device only, so clearing the browser’s data deletes them.'),
+        row(ICON.open, 'Open every level', 'allOpen'),
+        h('p', {}, 'Snapton has no adverts, no chat, no accounts and nothing to buy. Worlds are saved in this browser on this device only, so clearing the browser’s data deletes them. To keep one safe, open My worlds and save a copy as a file. The same file opens on another device.'),
         h('p', {}, 'On a computer: arrow keys move the piece and Enter places it. R turns, C changes colour, B builds, M moves, P paints, X removes, Q and E look around, and Ctrl+Z undoes. When exploring, E hops in and out of anything that can move, and holding Space flies up. G gives your animal friend a snack.')));
   }
 

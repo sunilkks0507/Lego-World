@@ -1,14 +1,19 @@
 import { C, PART } from './parts';
+import { airport, bridge, castle, dragon, house, pirate, playground, space, train, treehouse } from './bigmodels';
 import { groupPiece, type Loose } from './grid';
+import type { Kit } from './kit';
 
 /** Original Snapton models. Every one can be built from the ground up, layer by layer. */
 export interface Model {
   id: string;
   name: string;
-  /** 1 to 3, shown as studs on the card. */
+  /** 1 easy, 2 medium, 3 difficult. */
   level: number;
   cheer: string;
+  /** In building order. */
   bricks: Loose[];
+  /** Big models come in named parts: how many of the pieces belong to each one. */
+  parts?: { name: string; count: number }[];
 }
 
 type Row = [p: string, x: number, y: number, z: number, r: number, c: number];
@@ -196,6 +201,75 @@ function tower(): Row[] {
   return rows;
 }
 
+const snail: Row[] = [
+  ['b16', 0, 0, 0, 0, C.sunflower], ['b16', 0, 0, 1, 0, C.sunflower],
+  ['b24', 0, 2, 0, 0, C.pink], ['b12', 4, 2, 0, 1, C.sunflower], ['smile', 5, 2, 0, 1, C.sunflower],
+  ['b24', 0, 4, 0, 0, C.violet], ['round', 5, 4, 0, 0, C.sunflower], ['round', 5, 4, 1, 0, C.sunflower],
+  ['b22', 1, 6, 0, 0, C.pink], ['eye', 5, 6, 0, 1, C.sunflower], ['eye', 5, 6, 1, 1, C.sunflower],
+  ['dome', 1, 8, 0, 0, C.violet],
+];
+
+const icecream: Row[] = [
+  ['p44', 0, 0, 0, 0, C.white],
+  ['drum', 1, 1, 1, 0, C.tangerine], ['drum', 1, 3, 1, 0, C.tangerine],
+  ['p44', 0, 5, 0, 0, C.brown],
+  ['b24', 0, 6, 0, 0, C.tangerine], ['b14', 0, 6, 2, 0, C.tangerine], ['eye', 0, 6, 3, 0, C.tangerine], ['smile', 1, 6, 3, 0, C.tangerine], ['eye', 3, 6, 3, 0, C.tangerine],
+  ['dome~4x4x4', 0, 8, 0, 0, C.pink], ['dome', 1, 12, 1, 0, C.white], ['round', 1, 14, 1, 0, C.tomato],
+];
+
+const firetruck: Row[] = [
+  ['wheel', 1, 0, 0, 0, C.grey], ['wheel', 1, 0, 3, 0, C.grey], ['wheel', 7, 0, 0, 0, C.grey], ['wheel', 7, 0, 3, 0, C.grey],
+  ['p44', 0, 2, 0, 0, C.black], ['p44', 4, 2, 0, 0, C.black], ['p24', 8, 2, 0, 1, C.black], ['bumper', 10, 2, 0, 0, C.grey],
+  ['b24', 0, 3, 0, 1, C.tomato], ['b24', 2, 3, 0, 1, C.tomato], ['b24', 4, 3, 0, 1, C.tomato], ['seat', 6, 3, 0, 0, C.black], ['seat', 6, 3, 2, 0, C.black], ['b24', 8, 3, 0, 1, C.tomato],
+  ['light', 10, 4, 0, 0, C.sunflower], ['light', 10, 4, 3, 0, C.sunflower],
+  ['p24', 0, 5, 0, 1, C.white], ['p24', 2, 5, 0, 1, C.white], ['p24', 4, 5, 0, 1, C.white], ['windscreen', 8, 5, 0, 0, C.tomato],
+  ['b24', 0, 6, 0, 1, C.tomato], ['b24', 2, 6, 0, 1, C.tomato], ['b24', 4, 6, 0, 1, C.tomato],
+  ['drum', 1, 8, 1, 0, C.black], ['p44', 6, 9, 0, 0, C.tomato],
+  ['siren', 7, 10, 0, 0, C.sky], ['siren', 7, 10, 3, 0, C.sky],
+  ['p16', 0, 10, 1, 0, C.white], ['p16', 0, 10, 2, 0, C.white],
+];
+
+const elephant: Row[] = [
+  ['b22', 0, 0, 0, 0, C.sky], ['b22', 0, 0, 2, 0, C.sky], ['b22', 5, 0, 0, 0, C.sky], ['b22', 5, 0, 2, 0, C.sky], ['b22', 8, 0, 1, 0, C.sky],
+  ['b24', 0, 2, 0, 0, C.sky], ['b24', 0, 2, 2, 0, C.sky], ['b12', 8, 2, 1, 1, C.sky],
+  ['b24', 5, 2, 0, 1, C.sky],
+  ['b24', 0, 4, 0, 1, C.sky], ['b24', 2, 4, 0, 1, C.sky], ['b24', 4, 4, 0, 1, C.sky], ['b14', 6, 4, 0, 1, C.sky], ['b12', 8, 4, 1, 1, C.sky],
+  ['slope4', 0, 6, 0, 3, C.sky], ['b24', 2, 6, 0, 1, C.sky], ['b24', 4, 6, 0, 1, C.sky], ['eye', 6, 6, 0, 2, C.sky], ['b12', 6, 6, 1, 1, C.sky], ['eye', 6, 6, 3, 0, C.sky], ['b22', 7, 6, 1, 0, C.sky],
+  ['p24', 2, 8, 0, 1, C.tomato], ['p16', 4, 8, -1, 1, C.sky], ['p16', 5, 8, -1, 1, C.sky], ['p14', 6, 8, 0, 1, C.sky],
+  ['heart', 4, 9, -1, 0, C.pink], ['b14', 4, 9, 0, 1, C.sky], ['slope4', 5, 9, 0, 1, C.sky], ['heart', 4, 9, 4, 0, C.pink],
+];
+
+const windmill: Row[] = [
+  ['p66', 1, 0, -1, 0, C.lime],
+  ['b24', 2, 1, 0, 0, C.white], ['b12', 2, 1, 2, 1, C.white], ['door', 3, 1, 3, 0, C.teal], ['b12', 5, 1, 2, 1, C.white],
+  ['b24', 2, 3, 0, 0, C.white], ['b12', 2, 3, 2, 1, C.white], ['b12', 5, 3, 2, 1, C.white],
+  ['p44', 2, 5, 0, 0, C.tangerine],
+  ['b44', 2, 6, 0, 0, C.white], ['b44', 2, 8, 0, 0, C.white],
+  ['b24', 2, 10, 0, 0, C.white], ['b12', 2, 10, 2, 1, C.white], ['b12', 5, 10, 2, 1, C.white], ['b23', 3, 10, 2, 1, C.brown],
+  ['p44', 2, 12, 0, 0, C.tangerine], ['pyramid~4x4x4', 2, 13, 0, 0, C.tomato],
+  ['flower', 1, 1, 4, 0, C.pink], ['flower', 6, 1, 4, 0, C.sunflower], ['flower', 6, 1, 2, 0, C.violet],
+];
+/** The two sails that hang down come after the axle that holds them. */
+const sails: Row[] = [
+  ['fence~4x1x3', 0, 12, 4, 0, C.sunflower], ['fence~4x1x3', 4, 12, 4, 0, C.sunflower],
+  ['fence~2x1x4', 3, 15, 4, 0, C.sunflower], ['fence~2x1x4', 3, 6, 4, 0, C.sunflower],
+];
+
+/** Start a model at 0,0 when some of its pieces stick out the other way. */
+const shift = (rows: Row[]): Row[] => {
+  const x0 = Math.min(...rows.map((q) => q[1])), z0 = Math.min(...rows.map((q) => q[3]));
+  return rows.map(([p, x, y, z, r, c]) => [p, x - x0, y, z - z0, r, c]);
+};
+const inParts = (...parts: [string, Row[]][]): Kit['parts'] => parts.map(([name, rows]) => ({ name, bricks: make(rows) }));
+
+/** A model in named parts. Each part is built from the bottom up before the next one starts. */
+const big = (id: string, name: string, level: number, cheer: string, parts: Kit['parts']): Model => {
+  const all = parts.map((q) => ({ name: q.name, bricks: [...q.bricks].sort((a, b) => a.y - b.y) }));
+  // Move everything so that it starts at 0,0.
+  const bricks = groupPiece(all.flatMap((q) => q.bricks), 0).items;
+  return { id, name, level, cheer, bricks, parts: all.map((q) => ({ name: q.name, count: q.bricks.length })) };
+};
+
 const model = (id: string, name: string, level: number, cheer: string, rows: Row[]): Model =>
   ({ id, name, level, cheer, bricks: make(rows) });
 
@@ -203,18 +277,33 @@ export const MODELS: Model[] = [
   model('cake', 'Party cake', 1, 'Yum! Happy birthday!', cake),
   model('duck', 'Duck', 1, 'Quack quack! Well done!', duck),
   model('cat', 'Cat', 1, 'Meow! What a lovely cat!', cat),
+  model('snail', 'Snail', 1, 'Slow and steady! Hello, snail!', snail),
+  model('icecream', 'Ice cream', 1, 'Yum! One big scoop for you!', icecream),
   model('rocket', 'Rocket', 1, 'Three, two, one, blast off!', rocket),
   model('bike', 'Bike', 1, 'Ring ring! Off we go!', bike),
+  model('car', 'Car', 1, 'Vroom vroom! Hop in!', car),
+  model('forest', 'Forest', 1, 'Shh, can you hear the leaves?', forest),
+  model('plane', 'Airplane', 1, 'Up, up and away!', plane),
   model('boat', 'Sailing boat', 2, 'Ahoy, captain!', boat),
   model('truck', 'Flower truck', 2, 'Beep beep! Flowers for everyone!', truck),
   model('dino', 'Dinosaur', 2, 'Roar! A friendly dinosaur!', dino),
-  model('car', 'Car', 2, 'Vroom vroom! Hop in!', car),
-  model('forest', 'Forest', 2, 'Shh, can you hear the leaves?', forest),
-  model('cottage', 'Cottage', 3, 'Home sweet home!', cottage),
-  model('lighthouse', 'Lighthouse', 3, 'Shine bright, lighthouse!', lighthouse),
-  model('robot', 'Robot', 3, 'Beep boop! Hello, builder!', robot),
-  model('plane', 'Airplane', 3, 'Up, up and away!', plane),
-  model('tower', 'Castle tower', 3, 'Three cheers for the royal builder!', tower()),
+  model('firetruck', 'Fire engine', 2, 'Nee naw! To the rescue!', firetruck),
+  big('windmill', 'Windmill', 2, 'Whoosh! Round and round it goes!', inParts(['The mill', windmill], ['The sails', sails])),
+  model('elephant', 'Elephant', 2, 'Toot! What a big friend!', shift(elephant)),
+  model('cottage', 'Cottage', 2, 'Home sweet home!', cottage),
+  model('lighthouse', 'Lighthouse', 2, 'Shine bright, lighthouse!', lighthouse),
+  model('robot', 'Robot', 2, 'Beep boop! Hello, builder!', robot),
+  model('tower', 'Castle tower', 2, 'Three cheers for the royal builder!', tower()),
+  big('house', 'Family house', 3, 'What a house! Come on in!', house().parts),
+  big('treehouse', 'Treehouse', 3, 'Up in the leaves! The best hiding place!', treehouse().parts),
+  big('dragon', 'Dragon', 3, 'Roar! The dragon likes you!', dragon().parts),
+  big('pirate', 'Pirate ship', 3, 'Yo ho ho! Set sail, captain!', pirate().parts),
+  big('playground', 'Playground', 3, 'Whee! Who wants to play?', playground().parts),
+  big('space', 'Space base', 3, 'You built a home on the moon!', space().parts),
+  big('bridge', 'Big bridge', 3, 'Hooray! Now everyone can cross!', bridge(car).parts),
+  big('train', 'Train and station', 3, 'Choo choo! All aboard!', train().parts),
+  big('airport', 'Airport', 3, 'Ready for take-off!', airport(plane).parts),
+  big('castle', 'Castle', 3, 'The whole kingdom cheers for you!', castle().parts),
 ];
 export const MODEL = Object.fromEntries(MODELS.map((m) => [m.id, m])) as Record<string, Model>;
 
@@ -229,9 +318,12 @@ export function sameBuild(a: Loose[], b: Loose[]): boolean {
 /** Split a model into short steps, one layer at a time, so there is never too much to look at. */
 export function stepsOf(m: Model, max = 6): Loose[][] {
   const steps: Loose[][] = [];
-  for (const b of m.bricks) {
+  // A new part always starts a new step.
+  const starts = new Set<number>();
+  for (let at = 0, i = 0; m.parts && i < m.parts.length; at += m.parts[i++].count) starts.add(at);
+  for (const [i, b] of m.bricks.entries()) {
     const last = steps[steps.length - 1];
-    if (!last || last[0].y !== b.y || last.length >= max) steps.push([b]);
+    if (!last || starts.has(i) || last[0].y !== b.y || last.length >= max) steps.push([b]);
     else last.push(b);
   }
   return steps;

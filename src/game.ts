@@ -8,6 +8,7 @@ import { Rig } from './render/rig';
 import { Stage } from './render/stage';
 import { Audio, say } from './audio';
 import { starterTown } from './core/models';
+import { newLevels } from './core/levels';
 import { Input } from './input';
 import { BuildMode } from './modes/build';
 import { CopyMode } from './modes/copy';
@@ -98,6 +99,8 @@ export class Game {
     this.ui = new UI(this);
     this.audio.sound = this.save.sound;
     this.audio.music = this.save.music;
+    // Levels that were earned in an older version are simply open.
+    newLevels(this.save);
     this.openWorld(this.save.current);
     this.go('home');
     this.rig.jump();
