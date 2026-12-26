@@ -860,7 +860,7 @@ export class UI {
       h('details', {}, h('summary', {}, 'For grown-ups'),
         row(ICON.open, 'Open every level', 'allOpen'),
         h('p', {}, 'Snapton has no adverts, no chat, no accounts and nothing to buy. Worlds are saved in this browser on this device only, so clearing the browser’s data deletes them. To keep one safe, open My worlds and save a copy as a file. The same file opens on another device.'),
-        h('p', {}, 'On a computer: arrow keys move the piece and Enter places it. R turns, C changes colour, B builds, M moves, P paints, X removes, Q and E look around, and Ctrl+Z undoes. When exploring, E hops in and out of anything that can move, and holding Space flies up. G gives your animal friend a snack.')));
+        h('p', {}, 'On a computer: arrow keys move the piece and Enter places it. R turns, C changes colour, B builds, M moves, P paints, X removes, S changes a piece’s size with [ and ], I mirrors, Q and E look around, and Ctrl+Z undoes. When exploring, F throws a ball, E hops in and out of anything that can move, and holding Space flies up. L switches a lamp, M drops a marble, and G gives your animal friend a snack.')));
   }
 
   private photo() {

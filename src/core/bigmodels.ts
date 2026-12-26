@@ -199,7 +199,7 @@ export function playground(): Kit {
 export function airport(plane: Row[]): Kit {
   const k = new Kit();
   k.part('Grass and runway').fill(0, 0, 0, 26, 8, C.lime).fill(0, 0, 8, 26, 16, C.black);
-  for (const x of [4, 11, 16, 21]) k.put('tile4', x, 1, 15, C.white);
+  for (const x of [11, 16, 21]) k.put('tile4', x, 1, 15, C.white);
   k.part('Waiting room').put('window~6x1x4', 1, 1, 5, C.sunflower).put('door', 8, 1, 5, C.teal).put('window~4x1x4', 11, 1, 5, C.sunflower).put('window~4x1x4', 0, 1, 1, C.sunflower, 1)
     .walls(0, 1, 0, 16, 6, 2, C.white).put('sofa', 1, 1, 1, C.tomato).put('chair', 6, 1, 1, C.sky).put('chair', 7, 1, 1, C.sky).put('table', 10, 1, 2, C.brown).put('friend', 8, 1, 3, C.pink)
     .fill(0, 5, 0, 16, 6, C.sky).put('b16', 5, 6, 4, C.tomato).put('star', 7, 8, 4, C.sunflower);
@@ -208,7 +208,7 @@ export function airport(plane: Row[]): Kit {
   k.put('p66', 18, 13, 0, C.grey).put('window~4x1x4', 19, 14, 5, C.sky).put('window~4x1x4', 19, 14, 0, C.sky).put('window~4x1x4', 18, 14, 1, C.sky, 1).put('window~4x1x4', 23, 14, 1, C.sky, 1)
     .walls(18, 14, 0, 6, 6, 2, C.white).put('friend', 20, 14, 2, C.navy).put('p66', 18, 18, 0, C.tomato).put('siren', 20, 19, 2, C.tomato).put('pillar', 21, 19, 3, C.black);
   k.part('The airplane').model(plane, 1, 1, 9);
-  k.part('The helicopter').fill(15, 1, 17, 8, 6, C.sunflower).put('b22', 17, 2, 19, C.navy).put('b24', 17, 4, 19, C.sky).put('cockpit', 19, 6, 19, C.sky).put('b22', 17, 6, 19, C.sky).put('b14', 14, 8, 19, C.sky).put('p12', 14, 10, 19, C.tomato).put('p24', 18, 8, 19, C.navy).put('rotor', 15, 9, 16, C.grey);
+  k.part('The helicopter').fill(15, 1, 17, 8, 6, C.sunflower).put('wheel1', 17, 2, 19, C.grey).put('wheel1', 17, 2, 20, C.grey).put('wheel1', 20, 2, 19, C.grey).put('wheel1', 20, 2, 20, C.grey).put('b24', 17, 4, 19, C.sky).put('cockpit', 19, 6, 19, C.sky).put('b22', 17, 6, 19, C.sky).put('b14', 14, 8, 19, C.sky).put('p12', 14, 10, 19, C.tomato).put('p24', 18, 8, 19, C.navy).put('rotor', 15, 9, 16, C.grey);
   k.part('Ready to fly').put('friend', 13, 1, 12, C.tangerine, 3).put('friend', 14, 1, 11, C.sky, 3).put('gift', 15, 1, 12, C.pink).put('b22', 23, 1, 12, C.brown).put('b12', 23, 3, 12, C.tomato).put('flag', 24, 1, 8, C.tangerine)
     .put('lamp', 0, 1, 23, C.sunflower).put('lamp', 5, 1, 23, C.sunflower).put('lamp', 10, 1, 23, C.sunflower).put('lamp', 24, 1, 23, C.sunflower).put('bush', 16, 1, 1, C.lime).put('tree', 24, 1, 1, C.leaf);
   return k;

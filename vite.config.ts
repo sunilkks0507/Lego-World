@@ -17,5 +17,5 @@ export default defineConfig(({ mode }) => ({
   base: './',
   publicDir: mode === 'single' ? false : 'public',
   plugins: mode === 'single' ? [viteSingleFile()] : [prefetchChunks],
-  build: { outDir: mode === 'single' ? 'dist-single' : 'dist', chunkSizeWarningLimit: 900 },
+  build: { outDir: mode === 'single' ? 'dist-single' : 'dist', chunkSizeWarningLimit: 4500 },
 }));

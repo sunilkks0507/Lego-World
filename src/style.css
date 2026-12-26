@@ -345,6 +345,10 @@ details p + p { margin-top: 10px; }
   .tabs button { flex-basis: 68px; }
   .model { right: calc(78px + var(--r)); }
   .colors button { height: 38px; }
+  .levels { gap: 8px; } .levels button { padding: 20px 8px 10px; font-size: 17px; }
+  .partname { left: calc(50% + 52px); }
+  .half .side { grid-template-columns: 46px 46px; gap: 7px 6px; }
+  .half .tool { width: 46px; height: 43px; } .half .tool span { display: none; }
 }
 /* Phones held sideways */
 @media (max-height: 480px) {

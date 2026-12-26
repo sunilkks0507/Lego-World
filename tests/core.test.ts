@@ -160,6 +160,13 @@ describe('ideas and saves', () => {
 });
 
 describe('driving', () => {
+  it('lets the vehicles in the big models drive off on their own', () => {
+    for (const [id, most] of [['bridge', 20], ['airport', 20], ['space', 12], ['train', 40]] as const) {
+      const w = new World();
+      for (const b of MODEL[id].bricks) w.add({ ...b, x: b.x + 6, z: b.z + 6 });
+      for (const b of w.bricks.values()) if (drives(b) && b.p !== 'sail') expect(vehicleFrom(w, b)?.bricks.length ?? 999, `${id} ${b.p}`).toBeLessThan(most);
+    }
+  });
   const place = (id: string, r: number, extra: Parameters<World['add']>[0][] = []) => {
     const w = new World();
     for (const b of extra) w.add(b);

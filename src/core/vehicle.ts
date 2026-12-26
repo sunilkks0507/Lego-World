@@ -13,6 +13,7 @@ export interface Vehicle {
 
 const FLIES = new Set(['wingl', 'wingr', 'prop', 'rotor', 'jet']);
 const isWheel = (b: Brick) => PART[b.p].group === 'wheels';
+const isFence = (b: Brick) => (PART[b.p].base) === 'fence';
 /** A build can be driven once it has one of these. A steering wheel makes anything go. */
 export const drives = (b: Brick) => isWheel(b) || FLIES.has(b.p) || b.p === 'sail' || b.p === 'steer';
 
@@ -63,7 +64,9 @@ function collect(world: World, start: Brick, loose: boolean): Brick[] | null {
     // Wheels rest on roads and floors without being joined to them.
     join(up, (b) => !isWheel(b));
     if (!isWheel(from)) join(down, () => true);
-    join(beside, (b) => clipped(world, from) || clipped(world, b) || alongside(b, from, loose));
+    // A car on a bridge often touches the railing. That does not make the bridge part of the car.
+    const railing = (b: Brick) => !loose && isFence(from) !== isFence(b);
+    join(beside, (b) => !railing(b) && (clipped(world, from) || clipped(world, b) || alongside(b, from, loose)));
     if (list.length > MAX_PIECES) return null;
   }
   return list;
