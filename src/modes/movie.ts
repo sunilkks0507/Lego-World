@@ -18,6 +18,7 @@ export class Movie {
   constructor(private g: Game) {}
 
   start(): boolean {
+    this.g.build.putBack();
     const { g } = this, all = [...g.world.bricks.values()];
     if (!all.length) return false;
     if (!this.on) this.view = { yaw: g.rig.yaw, pitch: g.rig.pitch, dist: g.rig.dist, at: g.rig.target.clone() };

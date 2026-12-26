@@ -5,6 +5,10 @@ export interface PointerTarget {
   aim(x: number, y: number): void;
   leave(): void;
   tap(x: number, y: number): void;
+  /** Pick up whatever is under the pointer, to drag it somewhere else. False when there is nothing to drag. */
+  grab?(x: number, y: number): boolean;
+  /** Let go of what `grab` picked up. */
+  drop?(x: number, y: number): void;
   /** Takes over zooming when it returns true. */
   zoom?(k: number, x: number, y: number): boolean;
 }
@@ -23,6 +27,8 @@ export class Input {
   private down = new Map<number, { x: number; y: number; sx: number; sy: number; moved: boolean; touch: boolean; button: number }>();
   private aiming = false;
   private multi = false;
+  /** The pointer that is dragging something out of the world, with the lift that keeps it in view. */
+  private drag: { id: number; lift: number } | null = null;
   private hold = 0;
   private span = 0;
   private angle = 0;
@@ -57,7 +63,7 @@ export class Input {
           this.aiming = true;
           this.to.aim(p.x, p.y - LIFT);
         }, HOLD_MS);
-    } else {
+    } else if (!this.drag) {
       this.multi = true;
       if (this.aiming) { this.aiming = false; this.to.leave(); }
       this.measure();
@@ -74,6 +80,7 @@ export class Input {
   private move(e: PointerEvent) {
     const p = this.down.get(e.pointerId);
     if (!p) { if (e.pointerType === 'mouse') this.to.aim(e.clientX, e.clientY); return; }
+    if (this.drag?.id === e.pointerId) { p.x = e.clientX; p.y = e.clientY; this.to.aim(p.x, p.y - this.drag.lift); return; }
     if (this.down.size === 2) {
       const span = this.span, angle = this.angle, mid = this.measure();
       p.x = e.clientX; p.y = e.clientY;
@@ -89,6 +96,13 @@ export class Input {
     }
     const dx = e.clientX - p.x, dy = e.clientY - p.y;
     if (!p.moved && Math.hypot(e.clientX - p.sx, e.clientY - p.sy) < (p.touch ? 10 : 5)) return;
+    // The first move decides: a piece under the pointer comes along, anything else turns the camera.
+    if (!p.moved && !this.multi && !this.aiming && p.button === 0 && this.build && this.to.grab?.(p.sx, p.sy)) {
+      clearTimeout(this.hold);
+      p.moved = true;
+      this.drag = { id: e.pointerId, lift: p.touch ? LIFT * 0.6 : 0 };
+      return;
+    }
     p.moved = true;
     p.x = e.clientX; p.y = e.clientY;
     if (this.aiming) { this.to.aim(p.x, p.y - LIFT); return; }
@@ -103,6 +117,11 @@ export class Input {
     if (!p) return;
     this.down.delete(e.pointerId);
     clearTimeout(this.hold);
+    if (this.drag?.id === e.pointerId) {
+      this.to.drop?.(ok ? p.x : -1, ok ? p.y - this.drag.lift : -1);
+      this.drag = null;
+      return;
+    }
     if (ok && !this.multi) {
       if (this.aiming) this.to.tap(p.x, p.y - LIFT);
       else if (!p.moved && p.button === 0) this.to.tap(p.x, p.y);

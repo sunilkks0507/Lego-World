@@ -72,7 +72,7 @@ export class Audio {
     s.start(at);
   }
 
-  play(name: 'snap' | 'pop' | 'paint' | 'turn' | 'tap' | 'no' | 'star' | 'cheer' | 'jump' | 'boing' | 'gem' | 'throw' | 'crash' | 'splash' | 'whoosh' | 'horn' | 'boom' | 'munch', pitch = 1) {
+  play(name: 'snap' | 'pop' | 'paint' | 'turn' | 'tap' | 'no' | 'star' | 'cheer' | 'jump' | 'boing' | 'gem' | 'throw' | 'crash' | 'splash' | 'whoosh' | 'horn' | 'boom' | 'munch' | 'door', pitch = 1) {
     if (!this.sound || !this.ctx) return;
     const t = this.ctx.currentTime + 0.005;
     const n = (f: number, d: number, len: number, v: number, ty?: OscillatorType, sl?: number) => this.note(f, t + d, len, v, ty, sl);
@@ -94,6 +94,7 @@ export class Audio {
       case 'gem': n(1047 * pitch, 0, 0.16, 0.2, 'triangle'); n(1568 * pitch, 0.07, 0.4, 0.2, 'triangle'); break;
       case 'throw': n(500, 0, 0.2, 0.16, 'sine', 0.5); break;
       case 'crash': for (let i = 0; i < 9; i++) this.click(t + i * 0.035 + Math.random() * 0.03, 900 + Math.random() * 1900, 0.8, 0.05); n(120, 0, 0.25, 0.4, 'triangle', 0.5); break;
+      case 'door': n(170, 0, 0.22, 0.12, 'triangle', 1.5); this.click(t + 0.2, 700, 0.4, 0.05); break;
       case 'horn': for (const d of [0, 0.2]) { n(392, d, 0.15, 0.2, 'triangle'); n(494, d, 0.15, 0.2, 'triangle'); } break;
       case 'boom': n(130, 0, 0.3, 0.4, 'sine', 0.4); for (let i = 0; i < 7; i++) this.click(t + 0.05 + Math.random() * 0.4, 2200 + Math.random() * 2500, 0.3, 0.04); break;
       case 'munch': for (let i = 0; i < 4; i++) this.click(t + i * 0.09, 1100 + (i % 2) * 500, 0.8, 0.05); break;

@@ -19,6 +19,7 @@ export interface SavedWorld {
   pair?: true;
   bricks: Row[];
 }
+export interface Stamp { id: string; bricks: Row[] }
 export interface Save {
   v: 1;
   worlds: SavedWorld[];
@@ -32,6 +33,18 @@ export interface Save {
   /** Builds in progress in "Copy a model", by model id. */
   copies: Record<string, Row[]>;
   gems: number;
+  /** The child's own models, saved as stamps to place again. */
+  stamps: Stamp[];
+  /** Guided builds that were left before the end: the step, and which of its pieces are placed. */
+  guides: Record<string, { step: number; got: number[] }>;
+  /** A grown-up opened every level. */
+  allOpen: boolean;
+  /** Levels that have been celebrated. */
+  badges: number[];
+  /** Wishes granted to visitors, by id. */
+  wishes: string[];
+  /** Knock-down rounds won. */
+  rounds: number;
   nub: { color: number; hat: number };
   /** The animal that comes along while exploring. Empty for none. */
   pet: PetId | '';
@@ -43,6 +56,7 @@ export interface Save {
 
 const KEY = 'snapton-save';
 export const MAX_WORLDS = 8;
+export const MAX_STAMPS = 16;
 
 export const pack = (bricks: Iterable<Loose>): Row[] =>
   [...bricks].map((b) => [b.p, b.x, b.y, b.z, b.r, b.c, b.s ? 1 : 0]);
@@ -58,7 +72,7 @@ export function newWorld(theme: ThemeId, bricks: Loose[] = []): SavedWorld {
 export function freshSave(): Save {
   const first = newWorld('meadow', starterTown());
   return {
-    v: 1, worlds: [first], current: first.id, town: first.id, ideas: [], models: [], copied: [], copies: {}, gems: 0,
+    v: 1, worlds: [first], current: first.id, town: first.id, ideas: [], models: [], copied: [], copies: {}, gems: 0, stamps: [], guides: {}, allOpen: false, badges: [], wishes: [], rounds: 0,
     nub: { color: 1, hat: 0 }, pet: 'pup', sound: true, music: true, voice: true, hints: [],
   };
 }
@@ -83,6 +97,6 @@ export function loadSave(): Save {
 export function writeSave(s: Save): boolean {
   try { localStorage.setItem(KEY, JSON.stringify(s)); return true; } catch { return false; }
 }
-export const starsOf = (s: Save) => s.ideas.length + s.models.length * 2 + s.copied.length + s.gems;
+export const starsOf = (s: Save) => s.ideas.length + s.models.length * 2 + s.copied.length + s.gems + s.wishes.length + s.rounds;
 /** The sticker for a model: 0 none yet, 1 finished one way, 2 gold, for both guided and copied. */
 export const stickerOf = (s: Save, id: string) => Number(s.models.includes(id)) + Number(s.copied.includes(id));

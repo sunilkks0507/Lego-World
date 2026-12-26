@@ -20,6 +20,8 @@ export class Side {
     this.input = new Input(this.pad, this.rig, {
       aim: (px, py) => this.build.aim(px, py),
       leave: () => this.build.leave(),
+      grab: (px, py) => this.build.grab(px, py),
+      drop: (px, py) => this.build.drop(px, py),
       tap: (px, py) => this.build.tap(px, py),
     });
     this.rig.target.set(x, 0, 24);

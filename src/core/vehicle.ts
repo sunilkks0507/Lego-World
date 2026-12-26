@@ -39,6 +39,9 @@ export function vehicleFrom(world: World, start: Brick): Vehicle | null {
   return { kind, bricks: list, front: votes.indexOf(Math.max(...votes)), x: x0, y: y0, z: z0, w: x1 - x0, h: y1 - y0, d: z1 - z0 };
 }
 
+/** The whole build a piece belongs to, for keeping a copy of it. Null if it is too big. */
+export const buildAt = (world: World, start: Brick): Brick[] | null => collect(world, start, true);
+
 /** Follow studs and clips from piece to piece. `loose` also follows any bricks side by side at one height. */
 function collect(world: World, start: Brick, loose: boolean): Brick[] | null {
   const seen = new Set([start.id]), list = [start];

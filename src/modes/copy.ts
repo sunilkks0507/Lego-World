@@ -1,6 +1,7 @@
 import { World } from '../core/grid';
 import { MODEL, sameBuild, type Model } from '../core/models';
 import { pack, unpack } from '../core/store';
+import { DifferenceView } from './difference';
 import type { Game } from '../game';
 
 /**
@@ -12,7 +13,15 @@ export class CopyMode {
   /** The child's own build, kept apart from their worlds. */
   world = new World();
 
-  constructor(private g: Game) {}
+  private diff: DifferenceView;
+
+  constructor(private g: Game) { this.diff = new DifferenceView(g); }
+
+  /** Point out what is still different from the model. */
+  check() { this.diff.show([...this.world.bricks.values()], this.model.bricks); }
+  /** The hints are only right until the next change. */
+  changed() { this.diff.clear(); }
+  update(t: number) { this.diff.update(t); }
 
   /** Open a model, with whatever was already built for it. */
   start(id: string) {
@@ -22,11 +31,12 @@ export class CopyMode {
   }
 
   save() {
-    if (this.world.bricks.size) this.g.save.copies[this.model.id] = pack([...this.world.bricks.values()].sort((a, b) => a.id - b.id));
+    const all = [...this.world.bricks.values(), ...this.g.build.carried];
+    if (all.length) this.g.save.copies[this.model.id] = pack(all.sort((a, b) => a.id - b.id));
     else delete this.g.save.copies[this.model.id];
   }
 
-  look() { this.g.viewer.look(this.model, [this.g.view.group]); }
+  look() { this.diff.clear(); this.g.viewer.look(this.model, [this.g.view.group]); }
   /** Zoom out: back to the platform, exactly as it was left. */
   back() {
     if (!this.g.viewer.on) return;

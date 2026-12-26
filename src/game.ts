@@ -13,6 +13,7 @@ import { BuildMode } from './modes/build';
 import { CopyMode } from './modes/copy';
 import { GuideMode } from './modes/guide';
 import { Movie } from './modes/movie';
+import { Physics } from './modes/physics';
 import { PlayMode } from './modes/play';
 import { Together } from './modes/together';
 import { Viewer } from './modes/viewer';
@@ -27,6 +28,10 @@ const TIPS = {
   copy: ['Can you build this one? Tap the little model to see it bigger!', 'Can you build this one? Click the little model to see it bigger!'],
   guide: ['Tap the glowing spot to add the piece!', 'Click the glowing spot to add the piece!'],
   play: ['Find the golden gems! Use the stick to walk.', 'Find the golden gems! Walk with the arrow keys and jump with space.'],
+  move: ['Drag a piece to a new place!', 'Drag a piece to a new place!'],
+  drop: ['Now tap where it should go!', 'Now click where it should go!'],
+  size: ['Tap a door, window or roof, then make it bigger!', 'Click a door, window or roof, then make it bigger!'],
+  wreck: ['Throw the ball and knock them all down!', 'Press F to throw the ball and knock them all down!'],
   drive: ['You can drive this! Tap Hop in.', 'You can drive this! Press E to hop in.'],
   pet: ['This is your friend! Tap Snack to feed it.', 'This is your friend! Press G to give it a snack.'],
   fix: ['Oops! Tap the magnet to snap it all back.', 'Oops! Press the magnet to snap it all back.'],
@@ -74,9 +79,12 @@ export class Game {
     this.input = new Input(canvas, this.rig, {
       aim: (x, y) => { if (this.building) this.build.aim(x, y); },
       leave: () => this.build.leave(),
+      grab: (x, y) => this.building && this.build.grab(x, y),
+      drop: (x, y) => this.build.drop(x, y),
       tap: (x, y) => {
         if (this.building) this.build.tap(x, y);
         else if (this.mode === 'guide' && !this.viewer.on) this.guide.tap(x, y);
+        else if (this.mode === 'play') this.play.tap(x, y);
       },
       zoom: (k, x, y) => this.viewer.zoom(k, x, y),
     });
@@ -105,6 +113,8 @@ export class Game {
     });
     addEventListener('pagehide', () => this.saveNow());
     requestAnimationFrame(this.frame);
+    // The physics engine is large, so let the home screen appear first.
+    setTimeout(() => void Physics.load(), 1200);
   }
 
   get current(): SavedWorld { return this.save.worlds.find((w) => w.id === this.save.current)!; }
@@ -122,6 +132,7 @@ export class Game {
     }
     if (this.mode === 'copy') {
       this.copy.back();
+      this.copy.changed();
       this.build.exit();
       this.saveNow();
       this.world = this.town;
@@ -256,7 +267,7 @@ export class Game {
   saveNow() {
     clearTimeout(this.saving);
     if (this.loaded !== this.save.current) return;
-    this.current.bricks = pack([...this.town.bricks.values()].sort((a, b) => a.id - b.id));
+    this.current.bricks = pack([...this.town.bricks.values(), ...(this.mode === 'copy' ? [] : this.build.carried), ...this.together.sides.flatMap((s) => s.build.carried)].sort((a, b) => a.id - b.id));
     if (this.mode === 'copy') this.copy.save();
     if (!writeSave(this.save)) this.ui.saveTrouble();
   }
@@ -328,6 +339,7 @@ export class Game {
     this.time += dt;
     if (this.mode === 'home' && !this.bits.still) this.rig.yaw += dt * 0.05;
     if (this.building) this.build.update(this.time);
+    if (this.mode === 'copy') this.copy.update(this.time);
     if (this.mode === 'guide') this.guide.update(this.time, dt);
     if (this.mode === 'play') this.play.update(this.time, dt);
     if (this.mode === 'together') this.together.update(this.time, dt);

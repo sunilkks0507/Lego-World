@@ -66,6 +66,12 @@ export function singlePiece(p: string, r: number, c: number): Piece {
   return { items: [{ p, x: 0, y: 0, z: 0, r, c }], w, d, h: PART[p].h };
 }
 
+/** Where a piece goes in a mirror that stands across the middle of the island. */
+export function mirrorOf<T extends Loose>(b: T): T {
+  const part = PART[b.p], [w] = footprint(part, b.r);
+  return { ...b, p: part.twin ?? b.p, x: SIZE - b.x - w, r: (part.flip - b.r) & 3 };
+}
+
 /** The size of a group of pieces that starts at 0,0. */
 export function boundsOf(items: Loose[]): { w: number; d: number; h: number } {
   let w = 0, d = 0, h = 0;

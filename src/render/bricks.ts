@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { COLORS, PART } from '../core/parts';
 import { footprint, type Brick, type Loose } from '../core/grid';
-import { geometryOf } from './geometry';
+import { geometryOf, leafMatrix, type Leaf } from './geometry';
 
 export const COLOR3 = COLORS.map((c) => new THREE.Color(c.hex));
 
@@ -12,6 +12,16 @@ export const MAT = {
 };
 type Layer = keyof typeof MAT;
 const LAYERS: Layer[] = ['tint', 'fixed', 'glow'];
+interface Sheet { layer: Layer; geo: THREE.BufferGeometry; leaf?: Leaf }
+/** Everything there is to draw for a piece, moving doors included. */
+function sheetsOf(p: string): Sheet[] {
+  const geo = geometryOf(p), out: Sheet[] = [];
+  for (const layer of LAYERS) if (geo[layer]) out.push({ layer, geo: geo[layer] });
+  for (const leaf of geo.leaves ?? []) for (const layer of ['tint', 'fixed'] as const) if (leaf[layer]) out.push({ layer, geo: leaf[layer], leaf });
+  return out;
+}
+/** Doors stand open while building, so it is easy to see that they are doors. */
+const AJAR = 0.75;
 
 const UP = new THREE.Vector3(0, 1, 0);
 const ONE = new THREE.Vector3(1, 1, 1);
@@ -47,10 +57,9 @@ export class BrickView {
     let s = this.batches.get(p);
     if (s && s.cap >= need) return s;
     const cap = s ? s.cap * 2 : 32;
-    const geo = geometryOf(p);
-    const meshes = LAYERS.filter((l) => geo[l]).map((l) => {
-      const m = new THREE.InstancedMesh(geo[l], MAT[l], cap);
-      m.userData.layer = l;
+    const meshes = sheetsOf(p).map(({ layer: l, geo, leaf }) => {
+      const m = new THREE.InstancedMesh(geo, MAT[l], cap);
+      m.userData.leaf = leaf;
       m.castShadow = l !== 'glow';
       m.receiveShadow = l !== 'glow';
       m.frustumCulled = false;
@@ -92,11 +101,16 @@ export class BrickView {
     const s = this.slot.get(id);
     if (!s) return;
     for (const mesh of this.batches.get(s.p)!.meshes) {
-      mesh.setMatrixAt(s.i, m);
+      const leaf = mesh.userData.leaf as Leaf | undefined;
+      mesh.setMatrixAt(s.i, leaf ? this.tmp.multiplyMatrices(m, leafMatrix(leaf, this.doors.get(id) ?? AJAR, this.tmp2)) : m);
       mesh.instanceMatrix.needsUpdate = true;
     }
     this.dirty = true;
   }
+  /** How far each door is open, from 0 to 1. Doors that are not listed stand ajar. */
+  doors = new Map<number, number>();
+  private tmp = new THREE.Matrix4();
+  private tmp2 = new THREE.Matrix4();
 
   remove(id: number) {
     const s = this.slot.get(id);
@@ -148,12 +162,11 @@ export class BrickView {
 export function looseMeshes(items: Loose[], mats?: Partial<Record<Layer, (c: number) => THREE.Material>>): THREE.Group {
   const g = new THREE.Group();
   for (const b of items) {
-    const geo = geometryOf(b.p);
-    for (const l of LAYERS) {
-      if (!geo[l]) continue;
-      const mesh = new THREE.Mesh(geo[l], mats?.[l]?.(b.c) ?? (l === 'tint' ? solid(b.c) : MAT[l]));
+    for (const { layer: l, geo, leaf } of sheetsOf(b.p)) {
+      const mesh = new THREE.Mesh(geo, mats?.[l]?.(b.c) ?? (l === 'tint' ? solid(b.c) : MAT[l]));
       mesh.matrixAutoUpdate = false;
       matrixOf(b, mesh.matrix);
+      if (leaf) mesh.matrix.multiply(leafMatrix(leaf, AJAR));
       g.add(mesh);
     }
   }

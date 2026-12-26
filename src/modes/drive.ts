@@ -5,6 +5,8 @@ import { drives, vehicleFrom, type Vehicle } from '../core/vehicle';
 import { COLOR3, basePoint, matrixOf } from '../render/bricks';
 import type { Game } from '../game';
 
+/** Faster than this, a vehicle knocks pieces loose. Slower, it just stops. */
+const CRASH = 6.5;
 const REACH = 2.2, SEA = -2.1, FAR = 85, CEILING = 26;
 const FRONT = [Math.PI / 2, Math.PI, -Math.PI / 2, 0];
 /** Which axis a piece spins around, and how high its middle is. */
@@ -31,7 +33,7 @@ export class Drive {
   private cells: [number, number, number][] = [];
   private seat = new THREE.Vector3();
   private roof = 0;
-  private middle = new THREE.Vector3();
+  middle = new THREE.Vector3();
   private safe = { x: 0, z: 0, yaw: 0 };
   private wait = 0;
 
@@ -108,11 +110,15 @@ export class Drive {
     this.seat.sub(this.middle);
   }
 
+  /** Told when a fast vehicle runs into something. */
+  onCrash?: (at: THREE.Vector3, push: THREE.Vector3) => void;
+  private hit = new THREE.Vector3();
+
   private blocked(world: World, x: number, y: number, z: number, yaw: number): boolean {
     const c = Math.cos(yaw), s = Math.sin(yaw);
     for (const [cx, cy, cz] of this.cells) {
       const id = world.at(Math.floor(x + cx * c + cz * s), Math.floor((y + cy) * 2 + 0.01), Math.floor(z - cx * s + cz * c));
-      if (id && PART[world.bricks.get(id)!.p].feel !== 'pass') return true;
+      if (id && PART[world.bricks.get(id)!.p].feel !== 'pass') { this.hit.set(x + cx * c + cz * s, y + cy + 0.1, z - cx * s + cz * c); return true; }
     }
     return false;
   }
@@ -140,7 +146,12 @@ export class Drive {
       const was = p[axis];
       p[axis] += by;
       if (stuck || !this.blocked(world, p.x, p.y, p.z, this.yaw)) return;
+      const at = this.hit.clone();
       if (!this.blocked(world, p.x, p.y + 0.5, p.z, this.yaw)) { p.y += 0.5; return; }
+      if (Math.abs(this.speed) > CRASH) {
+        this.onCrash?.(at, new THREE.Vector3(Math.sin(this.heading), 0, Math.cos(this.heading)).multiplyScalar(this.speed * 1.4));
+        this.speed *= 0.72;
+      }
       p[axis] = was;
       this.speed *= 0.9;
     };
@@ -191,7 +202,7 @@ export class Drive {
       this.g.view.pose(b.id, m);
     }
   }
-  private turnOf() {
+  turnOf() {
     // Lean into corners around the way it is facing.
     const lean = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(Math.sin(this.heading), 0, Math.cos(this.heading)), this.tilt);
     return lean.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.yaw));
