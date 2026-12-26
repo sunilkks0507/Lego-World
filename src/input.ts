@@ -5,6 +5,8 @@ export interface PointerTarget {
   aim(x: number, y: number): void;
   leave(): void;
   tap(x: number, y: number): void;
+  /** Takes over zooming when it returns true. */
+  zoom?(k: number, x: number, y: number): boolean;
 }
 
 /** How far above the fingertip the preview sits, so a hand never hides it. */
@@ -35,7 +37,8 @@ export class Input {
     el.addEventListener('wheel', (e) => {
       e.preventDefault();
       const px = e.deltaMode ? e.deltaY * 30 : e.deltaY;
-      rig.zoom(Math.exp(Math.max(-120, Math.min(120, px)) * (e.ctrlKey ? 0.01 : 0.0018)));
+      const k = Math.exp(Math.max(-120, Math.min(120, px)) * (e.ctrlKey ? 0.01 : 0.0018));
+      if (!to.zoom?.(k, e.clientX, e.clientY)) rig.zoom(k);
     }, { passive: false });
     // iPad and iPhone Safari would otherwise zoom the whole page.
     for (const n of ['gesturestart', 'gesturechange']) document.addEventListener(n, (e) => e.preventDefault());
@@ -76,7 +79,8 @@ export class Input {
       p.x = e.clientX; p.y = e.clientY;
       const now = this.measure();
       this.rig.pan(now.x - mid.x, now.y - mid.y);
-      if (span > 0) this.rig.zoom(span / Math.max(1, this.span));
+      const k = span / Math.max(1, this.span);
+      if (span > 0 && !this.to.zoom?.(k, now.x, now.y)) this.rig.zoom(k);
       let turn = this.angle - angle;
       if (turn > Math.PI) turn -= Math.PI * 2;
       if (turn < -Math.PI) turn += Math.PI * 2;

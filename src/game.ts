@@ -15,6 +15,7 @@ import { GuideMode } from './modes/guide';
 import { Movie } from './modes/movie';
 import { PlayMode } from './modes/play';
 import { Together } from './modes/together';
+import { Viewer } from './modes/viewer';
 import { UI } from './ui';
 
 export type Mode = 'home' | 'build' | 'copy' | 'guide' | 'play' | 'together';
@@ -51,6 +52,7 @@ export class Game {
   copy: CopyMode;
   play: PlayMode;
   movie: Movie;
+  viewer: Viewer;
   together: Together;
   ui: UI;
   touch = matchMedia('(pointer: coarse)').matches;
@@ -74,9 +76,11 @@ export class Game {
       leave: () => this.build.leave(),
       tap: (x, y) => {
         if (this.building) this.build.tap(x, y);
-        else if (this.mode === 'guide') this.guide.tap(x, y);
+        else if (this.mode === 'guide' && !this.viewer.on) this.guide.tap(x, y);
       },
+      zoom: (k, x, y) => this.viewer.zoom(k, x, y),
     });
+    this.viewer = new Viewer(this);
     this.build = new BuildMode(this);
     this.guide = new GuideMode(this);
     this.copy = new CopyMode(this);
@@ -105,7 +109,7 @@ export class Game {
 
   get current(): SavedWorld { return this.save.worlds.find((w) => w.id === this.save.current)!; }
   /** True when pieces can be placed freely. */
-  get building() { return !this.movie.on && (this.mode === 'build' || (this.mode === 'copy' && !this.copy.looking)); }
+  get building() { return !this.movie.on && (this.mode === 'build' || (this.mode === 'copy' && !this.viewer.on)); }
   /** Free builds have no goals, tips or stars. */
   get isFree() { return this.mode !== 'copy' && !!this.current.free; }
   get stars() { return starsOf(this.save); }
@@ -262,7 +266,7 @@ export class Game {
     if (this.save.hints.includes(id)) return;
     this.save.hints.push(id);
     this.saveSoon();
-    setTimeout(() => this.hint(TIPS[id][this.touch ? 0 : 1]), id === 'look' ? 900 : 500);
+    setTimeout(() => { if (!this.viewer.on) this.hint(TIPS[id][this.touch ? 0 : 1]); }, id === 'look' ? 900 : 500);
   }
 
   celebrate(at?: THREE.Vector3) {
@@ -293,12 +297,15 @@ export class Game {
     if (document.querySelector('dialog[open]') || this.mode === 'home' || this.mode === 'together') return;
     // Let Enter and Space press a focused button.
     if (el.tagName === 'BUTTON' && (e.key === 'Enter' || e.key === ' ') && el.matches(':focus-visible')) return;
-    if (this.copy.looking && down && (e.key === 'Escape' || e.key === 'Enter')) { this.copy.back(); return; }
+    if (this.viewer.on && down && (e.key === 'Escape' || e.key === 'Enter')) {
+      if (this.mode === 'copy') this.copy.back(); else this.viewer.back();
+      return;
+    }
     if (this.movie.on) { if (down && e.key === 'Escape') this.movie.stop(); return; }
     let used = false;
     if (this.mode === 'play') used = this.play.key(e, down);
     else if (down && this.building) used = this.build.key(e);
-    else if (down && this.mode === 'guide') used = this.guide.key(e);
+    else if (down && this.mode === 'guide' && !this.viewer.on) used = this.guide.key(e);
     if (!used && down && this.mode !== 'play') {
       const k = e.key.toLowerCase();
       used = true;

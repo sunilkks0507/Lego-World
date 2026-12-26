@@ -11,6 +11,8 @@ export class Rig {
   /** How close and how far the player may zoom. */
   near = 7;
   far = 90;
+  /** Set while looking at one model: panning then also goes up and down, but never leaves this box. */
+  free?: THREE.Box3;
   private t = this.target.clone();
   private y = this.yaw;
   private p = this.pitch;
@@ -27,6 +29,10 @@ export class Rig {
   pan(dx: number, dy: number) {
     const k = this.dist * 0.0016;
     const s = Math.sin(this.yaw), c = Math.cos(this.yaw);
+    if (this.free) {
+      this.target.add(new THREE.Vector3(-dx * c * k, dy * k, dx * s * k)).clamp(this.free.min, this.free.max);
+      return;
+    }
     this.target.x += (-dx * c - dy * s) * k;
     this.target.z += (dx * s - dy * c) * k;
     this.target.x = Math.min(SIZE, Math.max(0, this.target.x));

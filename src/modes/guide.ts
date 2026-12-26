@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { SIZE, World, footprint, type Loose } from '../core/grid';
+import { SIZE, World, boundsOf, footprint, type Loose } from '../core/grid';
 import { MODEL, stepsOf, type Model } from '../core/models';
 import { PART } from '../core/parts';
 import { COLOR3, basePoint, looseMeshes } from '../render/bricks';
@@ -23,15 +23,17 @@ export class GuideMode {
   private targets: Target[] = [];
   private spin = 0;
 
-  constructor(private g: Game) {}
+  /** The glowing spots, kept together so the close-up can hide them. */
+  private spots = new THREE.Group();
+
+  constructor(private g: Game) { g.stage.scene.add(this.spots); }
+
+  /** See the finished model up close. */
+  look() { if (!this.finished) this.g.viewer.look(this.model, [this.g.view.group, this.spots]); }
 
   start(id: string) {
     this.model = MODEL[id];
-    let w = 0, d = 0;
-    for (const b of this.model.bricks) {
-      const [bw, bd] = footprint(PART[b.p], b.r);
-      w = Math.max(w, b.x + bw); d = Math.max(d, b.z + bd);
-    }
+    const { w, d } = boundsOf(this.model.bricks);
     const ox = Math.round((SIZE - w) / 2), oz = Math.round((SIZE - d) / 2);
     this.steps = stepsOf(this.model).map((s) => s.map((b) => ({ ...b, x: b.x + ox, z: b.z + oz })));
     this.step = this.done = 0;
@@ -46,7 +48,7 @@ export class GuideMode {
     rig.dist = 8 + Math.max(w, d) * 1.6;
     this.show();
   }
-  exit() { this.clearTargets(); }
+  exit() { this.g.viewer.back(); this.clearTargets(); }
 
   get total() { return this.model.bricks.length; }
   /** What is still needed in this step, grouped by piece and colour. */
@@ -63,7 +65,7 @@ export class GuideMode {
     for (const t of this.targets) this.drop(t);
     this.targets = [];
   }
-  private drop(t: Target) { this.g.stage.scene.remove(t.mesh, t.frame); for (const m of t.mats) m.dispose(); }
+  private drop(t: Target) { this.spots.remove(t.mesh, t.frame); for (const m of t.mats) m.dispose(); }
 
   private show() {
     this.clearTargets();
@@ -79,7 +81,7 @@ export class GuideMode {
       box.getCenter(frame.position);
       box.getSize(frame.scale);
       frame.renderOrder = 3;
-      this.g.stage.scene.add(mesh, frame);
+      this.spots.add(mesh, frame);
       this.targets.push({ b, mesh, mats: [tint, fixed], box, frame });
     }
     this.held = kindOf(this.targets[0].b);

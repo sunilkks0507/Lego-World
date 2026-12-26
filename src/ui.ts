@@ -83,7 +83,7 @@ export class UI {
   }
 
   trayHeight(): number {
-    return this.el.tray?.isConnected && !this.g.copy.looking && !this.g.movie.on ? this.el.tray.offsetHeight : 0;
+    return this.el.tray?.isConnected && !this.g.viewer.on && !this.g.movie.on ? this.el.tray.offsetHeight : 0;
   }
 
   /** How much of each half the small trays cover. */
@@ -180,7 +180,7 @@ export class UI {
     this.el.parts = h('div', { class: 'parts' });
     this.el.tray = h('footer', { class: 'tray' }, this.el.colors, h('div', { class: 'shelf' }, this.el.tabs, this.el.parts));
     this.root.append(top, this.el.tools, right, this.el.tray);
-    if (copy) this.root.append(...this.modelCard());
+    if (copy) this.root.append(...this.modelCard(g.copy.model, () => g.copy.look(), () => g.copy.back()));
     this.build(true);
     this.buildState();
   }
@@ -266,14 +266,16 @@ export class UI {
   }
 
   /** The little finished model in the corner, and the controls for seeing it up close. */
-  private modelCard(): HTMLElement[] {
+  private modelCard(model: Model, look: () => void, back: () => void, cls = 'model'): HTMLElement[] {
     const { g } = this, tap = (fn: () => void) => () => { g.audio.play('tap'); fn(); };
-    const card = h('button', { type: 'button', class: 'goal model', 'aria-label': `See the ${g.copy.model.name.toLowerCase()} bigger`, click: tap(() => g.copy.look()) },
-      this.pic(g.copy.model.bricks, 112), h('i', { html: ICON.zoomIn }));
+    const card = h('button', { type: 'button', class: `goal ${cls}`, 'aria-label': `See the ${model.name.toLowerCase()} bigger`, click: tap(look) },
+      this.pic(model.bricks, cls ? 112 : 104), h('i', { html: ICON.zoomIn }));
+    // Scrolling up over the little model opens it too, which is what a mouse user tries first.
+    card.addEventListener('wheel', (e) => { e.preventDefault(); if (e.deltaY < 0) look(); }, { passive: false });
     const close = h('div', { class: 'closeup' },
-      h('h2', {}, g.copy.model.name),
+      h('h2', {}, model.name),
       h('div', { class: 'zoom' }, button(ICON.zoomIn, 'Bigger', tap(() => g.rig.zoom(0.78)), 'act'), button(ICON.zoomOut, 'Smaller', tap(() => g.rig.zoom(1.28)), 'act')),
-      button(ICON.brick, 'Back to building', tap(() => g.copy.back()), 'mid main'));
+      button(ICON.brick, 'Back to building', tap(back), 'mid main'));
     return [card, close];
   }
   look(on: boolean) {
@@ -375,7 +377,7 @@ export class UI {
     this.el.tray = h('footer', { class: 'tray slim' }, this.el.parts);
     this.root.append(
       h('header', { class: 'top' }, this.back(), this.el.bar, this.el.count),
-      h('div', { class: 'goal', role: 'img', 'aria-label': `Finished ${g.guide.model.name}` }, this.pic(g.guide.model.bricks, 104)),
+      ...this.modelCard(g.guide.model, () => g.guide.look(), () => g.viewer.back(), ''),
       this.el.tray,
     );
     this.guide();

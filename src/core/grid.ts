@@ -66,6 +66,16 @@ export function singlePiece(p: string, r: number, c: number): Piece {
   return { items: [{ p, x: 0, y: 0, z: 0, r, c }], w, d, h: PART[p].h };
 }
 
+/** The size of a group of pieces that starts at 0,0. */
+export function boundsOf(items: Loose[]): { w: number; d: number; h: number } {
+  let w = 0, d = 0, h = 0;
+  for (const b of items) {
+    const [bw, bd] = footprint(PART[b.p], b.r);
+    w = Math.max(w, b.x + bw); d = Math.max(d, b.z + bd); h = Math.max(h, b.y + PART[b.p].h);
+  }
+  return { w, d, h };
+}
+
 /** Shift items so they start at 0,0 and turn them together by r quarter turns. */
 export function groupPiece(items: Loose[], r: number): Piece {
   let out = items.map((b) => ({ ...b }));
